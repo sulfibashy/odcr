@@ -40,9 +40,10 @@ jobs:
       - name: Wait for the version on PyPI
         if: inputs.version != ''
         run: |
-          for i in $(seq 1 30); do
-            curl -sf "https://pypi.org/pypi/odcr/${{ inputs.version }}/json" >/dev/null && exit 0
-            sleep 10
+          # the JSON API updates before pip's index (a CDN): wait until pip itself can download it
+          for i in $(seq 1 40); do
+            pip download -q --no-deps --no-cache-dir -d /tmp/odcr-wait "odcr==${{ inputs.version }}" && exit 0
+            sleep 15
           done
           echo "odcr ${{ inputs.version }} is not on PyPI" && exit 1
       - name: Build and smoke-test (amd64)
