@@ -71,3 +71,12 @@ schema:
         description: Amounts must never be negative
         implementation: '{"amount": {"$lt": 0}}'
         mustBe: 0
+
+# Freshness (slaProperties): how old may the newest row be? Warn after `value`, fail after `valueExt`.
+# Uncomment once the data is loaded regularly; see "Freshness, late data and completeness" in the docs.
+# slaDefaultElement: orders.order_date
+# slaProperties:
+#   - property: latency
+#     value: 1
+#     valueExt: 2
+#     unit: d

@@ -31,4 +31,14 @@ with get_adapter(config.connection("erp")) as src, get_adapter(config.connection
     print(run_reconciliation(recon, src, tgt, config, batch_id="42").summary())
 ```
 
+Event-time windows, freshness and generated contracts:
+
+```python
+result = run_contract(contract, db, config, window="order_date:2026-11-27", grace="2h")
+result = run_contract(contract, db, config, sla=False)          # skip slaProperties checks
+
+from odcr import generate_contract
+doc = generate_contract(db, "sales.orders")                    # an ODCS contract as a dict
+```
+
 Store results on another platform: `run_contract(..., meta=get_adapter(config.connection("central")))`.

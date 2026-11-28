@@ -80,6 +80,56 @@ class SchemaObject:
     quality: list[QualityRule] = field(default_factory=list)
 
 
+# slaProperties odcr enforces. latency / freshness: the newest row is at most this old;
+# retention: the oldest row is at most this old. Others (frequency, timeOfAvailability, ...) are documentation.
+SLA_CHECKS = {"latency": "freshness", "freshness": "freshness", "retention": "retention"}
+
+UNIT_SECONDS = {
+    "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+    "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
+    "h": 3600, "hr": 3600, "hrs": 3600, "hour": 3600, "hours": 3600,
+    "d": 86400, "day": 86400, "days": 86400,
+    "w": 604800, "wk": 604800, "week": 604800, "weeks": 604800,
+    "mo": 2592000, "month": 2592000, "months": 2592000,
+    "y": 31536000, "yr": 31536000, "year": 31536000, "years": 31536000,
+}
+
+
+def duration_seconds(text: Any) -> float:
+    """'2h', '30 min', '1.5d', '45' (seconds) -> seconds."""
+    import re
+
+    if isinstance(text, (int, float)):
+        return float(text)
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*([A-Za-z]*)\s*", str(text))
+    unit = (m.group(2).lower() if m else "") or "s"
+    if not m or unit not in UNIT_SECONDS:
+        raise ValueError(f"Not a duration: '{text}' (use e.g. 30m, 2h, 1d)")
+    return float(m.group(1)) * UNIT_SECONDS[unit]
+
+
+@dataclass
+class SLA:
+    """One enforced slaProperty: `value` fails the check; with `valueExt`, `value` warns and `valueExt` fails."""
+
+    property: str  # latency | freshness | retention
+    check: str  # freshness | retention
+    value: float
+    unit: str
+    object_name: str
+    column: str
+    value_ext: float | None = None
+    description: str | None = None
+
+    @property
+    def seconds(self) -> float:
+        return self.value * UNIT_SECONDS[self.unit]
+
+    @property
+    def ext_seconds(self) -> float | None:
+        return None if self.value_ext is None else self.value_ext * UNIT_SECONDS[self.unit]
+
+
 @dataclass
 class Contact:
     kind: str  # slack | teams | email | webhook | other
@@ -100,6 +150,7 @@ class Contract:
     raw: dict[str, Any]
     yaml_hash: str
     path: str | None = None
+    sla: list[SLA] = field(default_factory=list)
 
     def object(self, name: str) -> SchemaObject:
         for obj in self.schema:
@@ -153,6 +204,9 @@ def _parse_quality(items: Any, where: str, problems: list[str]) -> list[QualityR
                 problems.append(f"{loc}: library rule needs 'metric'")
             elif rule.metric not in LIBRARY_METRICS.values():
                 problems.append(f"{loc}: unsupported metric '{metric}'")
+            compared = rule.arguments.get("comparedTo")
+            if compared is not None and (rule.metric != "rowCount" or compared != "previousRuns"):
+                problems.append(f"{loc}: comparedTo: previousRuns works with metric rowCount only")
             if rule.metric == "invalidValues" and not rule.arguments.get("validValues"):
                 problems.append(f"{loc}: invalidValues needs arguments.validValues")
         elif rtype == "sql":
@@ -196,6 +250,57 @@ def _contacts(doc: dict[str, Any]) -> list[Contact]:
         elif tool in CHANNELS and tool != "console" and url:
             contacts.append(Contact(tool, url, ch.get("channel")))
     return contacts
+
+
+def _element(text: str, objects: list[SchemaObject]) -> tuple[str, str] | None:
+    """'orders.order_ts' (or just 'order_ts' with one object) -> (object name, column)."""
+    parts = str(text).split(".")
+    if len(parts) >= 2:
+        obj, col = ".".join(parts[:-1]), parts[-1]
+        for o in objects:
+            if o.name == obj or o.physical_name == obj:
+                return o.name, col
+        return None
+    if len(objects) == 1:
+        return objects[0].name, parts[0]
+    return None
+
+
+def _parse_sla(doc: dict[str, Any], objects: list[SchemaObject], problems: list[str]) -> list[SLA]:
+    out: list[SLA] = []
+    items = doc.get("slaProperties") or []
+    if not isinstance(items, list):
+        problems.append("slaProperties must be a list")
+        return out
+    default = doc.get("slaDefaultElement")
+    for i, item in enumerate(items):
+        loc = f"slaProperties[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{loc} must be a mapping")
+            continue
+        prop = str(item.get("property", ""))
+        check = SLA_CHECKS.get(prop)
+        if check is None:
+            continue  # frequency, timeOfAvailability, ...: documentation only
+        unit = str(item.get("unit", "d")).lower()
+        if unit not in UNIT_SECONDS:
+            problems.append(f"{loc}: unknown unit '{unit}' (use s, min, h, d, w, mo or y)")
+            continue
+        try:
+            value = float(item["value"])
+            value_ext = float(item["valueExt"]) if item.get("valueExt") not in (None, "") else None
+        except (KeyError, TypeError, ValueError):
+            problems.append(f"{loc}: {prop} needs a numeric value")
+            continue
+        element = item.get("element") or default
+        target = _element(element, objects) if element else None
+        if target is None:
+            problems.append(f"{loc}: {prop} needs element: <object>.<column> (or slaDefaultElement)")
+            continue
+        if value_ext is not None and value_ext < value:
+            problems.append(f"{loc}: valueExt (fail) must be >= value (warn)")
+        out.append(SLA(prop, check, value, unit, target[0], target[1], value_ext, item.get("description")))
+    return out
 
 
 def _owner(doc: dict[str, Any]) -> str | None:
@@ -256,6 +361,7 @@ def parse_contract(doc: Any, path: str | None = None, text: str | None = None) -
                 quality=_parse_quality(obj.get("quality"), where, problems),
             )
         )
+    sla = _parse_sla(doc, objects, problems)
     if problems:
         raise ContractError(f"Invalid contract {path or ''}".strip(), problems)
 
@@ -272,6 +378,7 @@ def parse_contract(doc: Any, path: str | None = None, text: str | None = None) -
         raw=doc,
         yaml_hash=hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
         path=path,
+        sla=sla,
     )
 
 

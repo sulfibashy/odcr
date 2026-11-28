@@ -14,6 +14,16 @@ are kept and ignored, so any valid ODCS contract works.
 
 `logicalType` families: `integer`, `number`, `string`, `date`, `timestamp`, `boolean`.
 
+## Freshness and retention (`slaProperties`)
+
+| `property` | Checks | Example |
+| --- | --- | --- |
+| `latency` (or `freshness`) | the newest row is at most this old | `value: 2, valueExt: 6, unit: h` — warn after 2 h, fail after 6 h |
+| `retention` | the oldest row is at most this old | `value: 7, unit: y` |
+
+`element` (or `slaDefaultElement`) names the timestamp column: `orders.loaded_at`. Other SLA properties are kept
+as documentation. See [Freshness, late data and completeness](freshness-and-completeness.md).
+
 ## Property flags
 
 | Flag | Check |
@@ -31,6 +41,7 @@ are kept and ignored, so any valid ODCS contract works.
 | library | `missingValues` | | NULL or values in `arguments.missingValues` |
 | library | `duplicateValues` | `duplicateCount` | duplicate rows (column, or `arguments.properties`) |
 | library | `invalidValues` | `validValues` | values not in `arguments.validValues` |
+| library | `rowCount` + `arguments.comparedTo: previousRuns` | | the batch's rows as a % of the average of earlier runs ([volume](freshness-and-completeness.md#volume-against-history)) |
 | sql | | | the number `query` returns; `{object}` is the table or batch, `{property}` the column |
 | custom | | | platform-specific rule: `engine: mongodb` (JSON filter) or `engine: cosmosdb` (condition) |
 | text | | | documentation only |

@@ -5,7 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
+- **Freshness and retention** from the contract's ODCS `slaProperties`: `latency` (or `freshness`) checks the
+  age of the newest row, `retention` the oldest. `value` warns and `valueExt` fails; units from seconds to years;
+  `element` / `slaDefaultElement` names the timestamp column. Works on every adapter; `timezone:` on a connection
+  for local-time timestamps; `odcr run --no-sla` skips them.
+- **Event-time windows with a grace period for late data:** `odcr run --window order_date:2026-11-27 --grace 2h`
+  (or `event_ts:2026-11-27T10:00/1h`). While the window is still within its grace period, failed completeness
+  checks are warnings; after it they fail. Other rules fail straight away.
+- **Volume against history:** `metric: rowCount` with `arguments: {comparedTo: previousRuns}` compares the batch
+  with the average of earlier passed runs (`mustBeBetween: [50, 200]` percent), catching partial loads.
+- **`odcr generate`:** a first ODCS contract from an existing table, collection, file or topic — types from the
+  catalog; `required`, `unique` and value lists from profiling the data. Also `odcr.generate_contract()`.
+- Docs: "Freshness, late data and completeness" and "Contracts from existing data".
 - Docs: "Where and when odcr runs" — the four gates (files, batch, streaming, reconcile) and scenarios for Windows /
   SQL Server Agent, Linux / cron / Airflow, Azure Data Factory, Databricks, streaming / CDC, events, AWS / GCP and
   Kubernetes, with flow diagrams.

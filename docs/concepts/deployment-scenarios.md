@@ -229,6 +229,10 @@ odcr run --contract-id orders_events -C events          # kafka / eventhubs: the
 odcr watch --contract-id orders --batch-column load_id --interval 300    # the table the stream writes to
 ```
 
+Late events are expected in streams: keep contract checks per micro-batch, and check completeness per time window
+after a grace period (`--window event_ts:<hour>/1h --grace 15m`), see
+[Freshness, late data and completeness](freshness-and-completeness.md).
+
 Run them as a small always-on container (Kubernetes `Deployment`, Container Apps), or as a scheduled job with
 `--once`. For Event Hubs, odcr signs in with Entra ID (managed identity) and needs only the *Data Receiver* role.
 

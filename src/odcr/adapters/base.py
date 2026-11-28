@@ -382,6 +382,22 @@ class Adapter:
         }[func]
         return self.scalar(f"SELECT {expr} FROM {self.relation(name, where)}")
 
+    def window_condition(self, name: str, column: str, start: dt.datetime, end: dt.datetime) -> str:
+        """A filter for start <= column < end, with DATE literals for date columns."""
+        ctype = self.columns(name).get(column.lower(), "")
+        whole_days = start.time() == dt.time() and end.time() == dt.time()
+        if whole_days and type_matches("date", ctype) and not type_matches("timestamp", ctype):
+            lo, hi = self.literal(start.date()), self.literal(end.date())
+        else:
+            lo, hi = self.literal(start), self.literal(end)
+        return f"{self.quote(column)} >= {lo} AND {self.quote(column)} < {hi}"
+
+    def combine_where(self, *conditions: str | None) -> str | None:
+        parts = [c for c in conditions if c]
+        if len(parts) <= 1:
+            return parts[0] if parts else None
+        return " AND ".join(f"({c})" for c in parts)
+
     def distinct_values(self, name: str, where: str | None, column: str, limit: int) -> list[Any]:
         sql = self.limit(f"SELECT DISTINCT {self.quote(column)} FROM {self.relation(name, where)}", limit)
         return [r[0] for r in self.fetchall(sql)]

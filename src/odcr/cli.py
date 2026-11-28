@@ -286,10 +286,43 @@ def cmd_run(args: argparse.Namespace) -> int:
         data, meta = _adapters(config, args.connection, stack)
         result = run_contract(contract, data, config, batch_id=args.batch_id, where=args.where,
                               objects=args.object or None, pipeline=args.pipeline, stage=args.stage,
-                              send_notifications=not args.no_notify, meta=meta)
+                              send_notifications=not args.no_notify, meta=meta, window=args.window,
+                              grace=args.grace, sla=not args.no_sla)
     _print(result.to_dict() if args.json else result.summary(), args.json)
     if result.status == "fail" or (args.fail_on_warn and result.status == "warn"):
         return EXIT_FAIL
+    return EXIT_OK
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+    from .generate import generate_contract, to_yaml
+
+    config = load_config(args.config)
+    with ExitStack() as stack:
+        data = stack.enter_context(get_adapter(config.connection(args.connection)))
+        doc = generate_contract(data, args.object, contract_id=args.id, name=args.name, profile=not args.no_profile,
+                                where=args.where, max_values=args.max_values, domain=args.domain,
+                                owner=args.owner)
+        rows = data.count(args.object, args.where) if not args.no_profile else None
+    text = to_yaml(doc, args.object, rows)
+    target: Path | None = Path(args.output) if args.output else None
+    if target is None and not args.stdout and not config.contracts.get("git"):
+        folder = Path(str(config.contracts.get("path", "contracts")))
+        folder = folder if folder.is_absolute() else config.base_dir / folder
+        if folder.is_dir():
+            target = folder / f"{doc['id']}.odcs.yaml"
+    if target is None or str(target) == "-":
+        print(text, end="")
+        return EXIT_OK
+    if target.exists() and not args.force:
+        print(f"error: {target} exists; use --force to overwrite or --output for another file", file=sys.stderr)
+        return EXIT_USAGE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    props = doc["schema"][0]["properties"]
+    print(f"Wrote {target} ({len(props)} columns"
+          + (f", {rows} rows profiled" if rows is not None else "") + ")\n"
+          "Review it, then: odcr lint && odcr run --contract-id " + doc["id"])
     return EXIT_OK
 
 
@@ -451,6 +484,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--table", help="target table / collection / file path (default: orders)")
     sp.set_defaults(func=cmd_seed)
 
+    sp = sub.add_parser("generate", help="write a first contract for an existing table, collection, file or topic")
+    sp.add_argument("object", help="table (schema.table), collection, file path / glob or topic")
+    common(sp)
+    sp.add_argument("--id", help="contract id (default: from the object name)")
+    sp.add_argument("--name", help="contract name")
+    sp.add_argument("--domain", help="business domain")
+    sp.add_argument("--owner", help="owner team or person")
+    sp.add_argument("--output", "-o", help="file to write (default: the contracts folder; '-' prints it)")
+    sp.add_argument("--stdout", action="store_true", help="print the contract instead of writing a file")
+    sp.add_argument("--force", action="store_true", help="overwrite an existing file")
+    sp.add_argument("--where", help="profile only these rows (a recent batch), SQL or JSON for MongoDB")
+    sp.add_argument("--no-profile", action="store_true", help="schema only: do not read the data")
+    sp.add_argument("--max-values", type=int, default=10, help="largest value list to suggest (default 10)")
+    sp.set_defaults(func=cmd_generate)
+
     sp = sub.add_parser("lint", help="validate contract files or folders (default: the contract repository)")
     sp.add_argument("paths", nargs="*")
     sp.add_argument("--config", "-c")
@@ -475,6 +523,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--object", action="append", help="only check this schema object (repeatable)")
     sp.add_argument("--pipeline", help="pipeline name, to record an end-to-end checkpoint")
     sp.add_argument("--stage", help="stage name for the checkpoint, e.g. landing, bronze, gold")
+    sp.add_argument("--window", help="check an event-time window instead of a batch: COLUMN:START[/LENGTH], "
+                                     "e.g. order_date:2026-11-27 (one day) or event_ts:2026-11-27T10:00/1h")
+    sp.add_argument("--grace", help="time late data may still arrive after the window, e.g. 2h; until then "
+                                    "failed completeness checks are warnings")
+    sp.add_argument("--no-sla", action="store_true", help="skip freshness / retention checks (slaProperties)")
     sp.add_argument("--fail-on-warn", action="store_true", help="exit 1 on warnings too")
     sp.add_argument("--no-notify", action="store_true")
     sp.set_defaults(func=cmd_run)

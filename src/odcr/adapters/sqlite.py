@@ -29,6 +29,11 @@ class SQLiteAdapter(Adapter):
             return float(value)
         return value
 
+    def literal(self, value: Any) -> str:
+        if isinstance(value, (dt.datetime, dt.date)):  # stored as ISO text
+            return "'" + str(self.to_db(value)) + "'"
+        return super().literal(value)
+
     def current_schema(self) -> str | None:
         return "main"
 

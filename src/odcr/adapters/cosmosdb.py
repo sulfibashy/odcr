@@ -97,6 +97,11 @@ class CosmosDBAdapter(DocumentAdapter):
             return {}
         return infer_columns(docs, SYSTEM, iso_dates=True) or {"id": "string"}
 
+    def window_condition(self, name: str, column: str, start: dt.datetime, end: dt.datetime) -> str:
+        """Cosmos DB stores dates as ISO 8601 strings, which sort in time order."""
+        iso = lambda v: v.strftime("%Y-%m-%dT%H:%M:%S")  # noqa: E731
+        return f"c.{column} >= '{iso(start)}' AND c.{column} < '{iso(end)}'"
+
     def count(self, name: str, where: Any = None) -> int:
         rows = self._query(self._container(name), "SELECT VALUE COUNT(1) FROM c" + where_clause(where))
         return int(rows[0]) if rows else 0

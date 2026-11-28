@@ -8,6 +8,7 @@
 | [`odcr adapters`](#odcr-adapters) | list supported platforms and how to install each |
 | [`odcr doctor`](#odcr-doctor) | check a connection, its driver, the meta tables and the contracts |
 | [`odcr seed`](#odcr-seed) | load the sample orders data into a connection |
+| [`odcr generate`](#odcr-generate) | write a first contract for an existing table, collection, file or topic |
 | [`odcr lint`](#odcr-lint) | validate contract files or folders (default: the contract repository) |
 | [`odcr contracts`](#odcr-contracts) | list the contracts in the contract repository |
 | [`odcr meta-init`](#odcr-meta-init) | create the meta schema and tables |
@@ -132,6 +133,38 @@ options:
   --table TABLE         target table / collection / file path (default: orders)
 ```
 
+## odcr generate
+
+write a first contract for an existing table, collection, file or topic
+
+```text
+usage: odcr generate [-h] [--config CONFIG] [--connection CONNECTION] [--json] [--id ID]
+                     [--name NAME] [--domain DOMAIN] [--owner OWNER] [--output OUTPUT] [--stdout]
+                     [--force] [--where WHERE] [--no-profile] [--max-values MAX_VALUES]
+                     object
+
+positional arguments:
+  object                table (schema.table), collection, file path / glob or topic
+
+options:
+  -h, --help            show this help message and exit
+  --config, -c CONFIG   config file (default: ./odcr.yaml)
+  --connection, -C CONNECTION
+                        connection name from the config (default: main)
+  --json                machine-readable output
+  --id ID               contract id (default: from the object name)
+  --name NAME           contract name
+  --domain DOMAIN       business domain
+  --owner OWNER         owner team or person
+  --output, -o OUTPUT   file to write (default: the contracts folder; '-' prints it)
+  --stdout              print the contract instead of writing a file
+  --force               overwrite an existing file
+  --where WHERE         profile only these rows (a recent batch), SQL or JSON for MongoDB
+  --no-profile          schema only: do not read the data
+  --max-values MAX_VALUES
+                        largest value list to suggest (default 10)
+```
+
 ## odcr lint
 
 validate contract files or folders (default: the contract repository)
@@ -197,7 +230,8 @@ check a table, file or batch against its contract
 usage: odcr run [-h] [--contract-id CONTRACT_ID] [--for-object FOR_OBJECT] [--contracts CONTRACTS]
                 [--contracts-ref CONTRACTS_REF] [--config CONFIG] [--connection CONNECTION]
                 [--json] [--batch-id BATCH_ID] [--where WHERE] [--object OBJECT]
-                [--pipeline PIPELINE] [--stage STAGE] [--fail-on-warn] [--no-notify]
+                [--pipeline PIPELINE] [--stage STAGE] [--window WINDOW] [--grace GRACE] [--no-sla]
+                [--fail-on-warn] [--no-notify]
                 [contract]
 
 positional arguments:
@@ -223,6 +257,11 @@ options:
   --object OBJECT       only check this schema object (repeatable)
   --pipeline PIPELINE   pipeline name, to record an end-to-end checkpoint
   --stage STAGE         stage name for the checkpoint, e.g. landing, bronze, gold
+  --window WINDOW       check an event-time window instead of a batch: COLUMN:START[/LENGTH], e.g.
+                        order_date:2026-11-27 (one day) or event_ts:2026-11-27T10:00/1h
+  --grace GRACE         time late data may still arrive after the window, e.g. 2h; until then
+                        failed completeness checks are warnings
+  --no-sla              skip freshness / retention checks (slaProperties)
   --fail-on-warn        exit 1 on warnings too
   --no-notify
 ```

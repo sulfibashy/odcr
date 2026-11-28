@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from . import notify
 from .adapters.base import Adapter, UnsupportedCheck, type_matches
 from .checks import Check, build_checks, compare, describe_expectation
 from .config import Config
-from .contract import Contract, SchemaObject
+from .contract import SLA, UNIT_SECONDS, Contract, SchemaObject
 
 PASSED, FAILED, WARNING, ERROR, SKIPPED = "passed", "failed", "warning", "error", "skipped"
 
@@ -157,9 +158,103 @@ def _overall(statuses: list[str]) -> str:
     return "pass"
 
 
-def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None) -> ObjectRun:
+def _tz(adapter: Adapter) -> Any:
+    """The time zone of naive timestamps on this connection (option `timezone`, default UTC)."""
+    name = adapter.options.get("timezone")
+    if not name:
+        return timezone.utc
+    from zoneinfo import ZoneInfo
+
+    return ZoneInfo(str(name))
+
+
+def as_utc(value: Any, tz: Any = timezone.utc) -> datetime | None:
+    """A timestamp from any driver (datetime, date, ISO string, pandas) as an aware UTC datetime."""
+    if value is None:
+        return None
+    if hasattr(value, "to_pydatetime"):
+        value = value.to_pydatetime()
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace(" UTC", "+00:00"))
+        except ValueError:
+            return None
+    if isinstance(value, datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=tz)).astimezone(timezone.utc)
+    if isinstance(value, date):  # a date covers the whole day: its newest moment is the end of the day
+        return datetime.combine(value + timedelta(days=1), time(), tzinfo=tz).astimezone(timezone.utc)
+    return None
+
+
+def _ago(seconds: float, unit: str) -> str:
+    return f"{seconds / UNIT_SECONDS[unit]:.2f} {unit}"
+
+
+def _sla_result(adapter: Adapter, obj: SchemaObject, sla: SLA, now: datetime) -> CheckResult:
+    """Freshness (newest row) or retention (oldest row), on the whole object: is the data fresh right now?"""
+    cid = f"{obj.name}.{sla.column}.{sla.property}"
+    newest = sla.check == "freshness"
+    limit = f"<= {sla.value:g} {sla.unit}"
+    expected = (f"{limit} (warn), <= {sla.value_ext:g} {sla.unit} (fail)" if sla.value_ext is not None else limit)
+    expected = ("newest row " if newest else "oldest row ") + expected
+    try:
+        raw = adapter.aggregate(obj.physical_name, None, "max" if newest else "min", sla.column)
+    except Exception as exc:  # noqa: BLE001
+        adapter._rollback()
+        return CheckResult(cid, "sla", obj.name, sla.column, "error", expected, None, ERROR,
+                           f"check could not run: {exc}")
+    ts = as_utc(raw, _tz(adapter))
+    if ts is None:
+        if raw is None:
+            status = FAILED if newest else PASSED
+            return CheckResult(cid, "sla", obj.name, sla.column, "error", expected, "no rows", status,
+                               "no data at all" if newest else "")
+        return CheckResult(cid, "sla", obj.name, sla.column, "error", expected, str(raw), ERROR,
+                           f"{sla.column} is not a date or timestamp")
+    age = max((now - ts).total_seconds(), 0.0)
+    fail_at = sla.ext_seconds if sla.ext_seconds is not None else sla.seconds
+    status = FAILED if age > fail_at else (WARNING if age > sla.seconds else PASSED)
+    word = "newest" if newest else "oldest"
+    msg = "" if status == PASSED else f"{word} {sla.column} is {ts:%Y-%m-%d %H:%M} UTC"
+    return CheckResult(cid, "sla", obj.name, sla.column, "error", expected, _ago(age, sla.unit), status,
+                       msg + (f" ({sla.description})" if sla.description and msg else ""))
+
+
+def _volume_result(check: Check, row_count: int | None, history: list[int]) -> CheckResult:
+    """rowCount compared with the average of previous runs: catches partial and duplicated loads."""
+    runs = int(check.args.get("runs", 10))
+    min_runs = int(check.args.get("minRuns", 3))
+    previous = [h for h in history if h is not None][:runs]
+    expected = (describe_expectation(check.comparator, check.threshold, "percent")
+                + f" of the average of the last {runs} runs")
+    if row_count is None:
+        return CheckResult(check.check_id, "volume", check.object_name, None, check.severity, expected, None,
+                           ERROR, "rows could not be counted")
+    if len(previous) < min_runs:
+        return CheckResult(check.check_id, "volume", check.object_name, None, check.severity, expected, None,
+                           SKIPPED, f"not enough history yet: {len(previous)} of {min_runs} runs")
+    avg = sum(previous) / len(previous)
+    pct = (row_count * 100.0 / avg) if avg else (100.0 if row_count == 0 else float("inf"))
+    ok = compare(check.comparator, pct, check.threshold)
+    status = PASSED if ok else (WARNING if check.severity == "warning" else FAILED)
+    return CheckResult(check.check_id, "volume", check.object_name, None, check.severity, expected,
+                       f"{pct:.0f}%", status, "" if ok else f"{row_count} rows vs an average of {avg:.0f}")
+
+
+def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *, sla: list[SLA] | None = None,
+               history: Callable[[str], list[int]] | None = None,
+               window_closes: datetime | None = None, now: datetime | None = None) -> ObjectRun:
+    """Check one schema object.
+
+    `sla`: freshness / retention checks for this object (always on the whole object, not the batch).
+    `history`: row counts of previous runs, for rowCount rules with arguments.comparedTo: previousRuns.
+    `window_closes`: for a time window still inside its grace period, failed completeness checks (row counts,
+    volume) are reported as warnings: late data can still arrive.
+    """
     run_id = uuid.uuid4().hex
     started = utcnow()
+    now = now or datetime.now(timezone.utc)
+    window_open = window_closes is not None and now < window_closes
     results, missing = _schema_checks(adapter, obj)
     table_missing = any(r.check_id == f"{obj.name}.exists" for r in results)
     row_count: int | None = None
@@ -176,10 +271,41 @@ def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None) ->
                                            check.severity, describe_expectation(check.comparator, check.threshold),
                                            None, SKIPPED, "column missing"))
                 continue
-            results.append(_run_check(adapter, check, row_count))
+            if check.metric == "rowCount" and check.args.get("comparedTo"):
+                result = _volume_result(check, row_count, history(obj.name) if history else [])
+            else:
+                result = _run_check(adapter, check, row_count)
+            if window_open and check.metric == "rowCount" and result.status == FAILED:
+                result.status = WARNING
+                result.message = ((f"{result.message}; " if result.message else "")
+                                  + f"window open until {window_closes:%Y-%m-%d %H:%M} UTC, late data can still "
+                                  "arrive")
+            results.append(result)
+        for item in sla or []:
+            if item.column.lower() in missing:
+                results.append(CheckResult(f"{obj.name}.{item.column}.{item.property}", "sla", obj.name,
+                                           item.column, "error", "", None, SKIPPED, "column missing"))
+                continue
+            results.append(_sla_result(adapter, obj, item, now))
     statuses = [r.status for r in results] + ([ERROR] if error else [])
     return ObjectRun(run_id, obj.name, obj.physical_name, _overall(statuses), row_count, results, started,
                      utcnow(), error)
+
+
+def parse_window(spec: str, adapter: Adapter | None = None) -> tuple[str, datetime, datetime]:
+    """'order_date:2026-11-27' (one day) or 'event_ts:2026-11-27T10:00/1h' -> (column, start, end)."""
+    from .contract import duration_seconds
+
+    column, sep, rest = spec.partition(":")
+    if not sep or not column or not rest:
+        raise ValueError(f"--window is COLUMN:START[/DURATION], e.g. order_date:2026-11-27; got '{spec}'")
+    start_text, _, length = rest.partition("/")
+    try:
+        start = datetime.fromisoformat(start_text.strip())
+    except ValueError as exc:
+        raise ValueError(f"window start '{start_text}' is not a date or timestamp (2026-11-27 or "
+                         "2026-11-27T10:00)") from exc
+    return column.strip(), start, start + timedelta(seconds=duration_seconds(length or "1d"))
 
 
 def _register_contract(meta: Adapter, schema: str, contract: Contract) -> None:
@@ -222,10 +348,16 @@ def log_notifications(meta: Adapter, schema: str, run_id: str, run_kind: str,
 def run_contract(contract: Contract, adapter: Adapter, config: Config | None = None, *,
                  batch_id: str | None = None, where: str | None = None, objects: list[str] | None = None,
                  pipeline: str | None = None, stage: str | None = None, stage_order: int | None = None,
-                 send_notifications: bool = True, meta: Adapter | None = None) -> RunResult:
+                 send_notifications: bool = True, meta: Adapter | None = None,
+                 window: str | tuple[str, datetime, datetime] | None = None, grace: Any = None,
+                 sla: bool = True) -> RunResult:
     """Validate a batch (or a whole table) against the contract and log everything in the meta tables.
 
     `where` limits the checks to one batch or micro-batch (SQL filter, or a JSON filter for MongoDB).
+    `window` limits them to an event-time window instead, e.g. "order_date:2026-11-27" or
+    "event_ts:2026-11-27T10:00/1h"; until the window's end plus `grace` (e.g. "2h") has passed, failed
+    completeness checks are warnings, because late data can still arrive.
+    `sla=False` skips the freshness / retention checks of slaProperties.
     `meta` is where results are stored; by default the same platform as the data.
     """
     config = config or Config()
@@ -237,9 +369,33 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
     _register_contract(meta, schema, contract)
 
     targets = [contract.object(o) for o in objects] if objects else contract.schema
+    win = parse_window(window) if isinstance(window, str) else window
+    closes: datetime | None = None
+    if win is not None:
+        from .contract import duration_seconds
+
+        closes = as_utc(win[2], _tz(adapter)) + timedelta(seconds=duration_seconds(grace or 0))  # type: ignore
+        if batch_id is None:
+            batch_id = f"{win[0]}:{win[1].isoformat()}/{win[2].isoformat()}"
+
+    window_prefix = f"{win[0]}:" if win is not None and str(batch_id).startswith(f"{win[0]}:") else None
+
+    def history(object_name: str) -> list[int]:
+        """Row counts of earlier good runs; window runs are compared with earlier windows of the same column."""
+        rows = meta.meta_select(schema, "validation_runs", ["rows_checked", "status", "batch_id"],
+                                {"contract_id": contract.id, "object_name": object_name},
+                                order_by="started_at", limit=200)
+        return [int(r["rows_checked"]) for r in rows
+                if r["status"] in ("pass", "warn") and r["rows_checked"] is not None
+                and (window_prefix is None or str(r["batch_id"] or "").startswith(window_prefix))]
+
     runs: list[ObjectRun] = []
     for obj in targets:
-        run = run_object(adapter, obj, where)
+        obj_where = where
+        if win is not None:
+            obj_where = adapter.combine_where(where, adapter.window_condition(obj.physical_name, *win))
+        obj_sla = [x for x in contract.sla if x.object_name == obj.name] if sla else []
+        run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, window_closes=closes)
         _log_object(meta, schema, contract, run, batch_id, pipeline, stage)
         if run.status == "fail" and config.on_fail == "quarantine":
             reasons = "; ".join(f"{r.check_id}={r.actual}" for r in run.failed)

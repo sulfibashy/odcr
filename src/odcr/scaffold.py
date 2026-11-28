@@ -119,7 +119,16 @@ schema:
       - type: library
         metric: rowCount
         mustBeGreaterThan: 0
-{_custom_rule(info)}"""
+{_custom_rule(info)}
+# Freshness (slaProperties): how old may the newest row be? Warn after `value`, fail after `valueExt`.
+# Uncomment once the data is loaded regularly; see "Freshness, late data and completeness" in the docs.
+# slaDefaultElement: orders.order_date
+# slaProperties:
+#   - property: latency
+#     value: 1
+#     valueExt: 2
+#     unit: d
+"""
 
 
 MAIL_PROVIDERS = {

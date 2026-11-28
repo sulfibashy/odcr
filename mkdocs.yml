@@ -33,6 +33,7 @@ nav:
   - Getting started:
       - Installation: getting-started/installation.md
       - Quickstart: getting-started/quickstart.md
+      - Contracts from existing data: getting-started/generate.md
       - Project structure: getting-started/project-structure.md
       - Running in pipelines: getting-started/pipelines.md
   - Concepts:
@@ -40,6 +41,7 @@ nav:
       - What odcr checks: concepts/contracts.md
       - Where and when odcr runs: concepts/deployment-scenarios.md
       - When data lands: concepts/when-data-lands.md
+      - Freshness, late data and completeness: concepts/freshness-and-completeness.md
       - Reconciliation: concepts/reconciliation.md
       - Observability: concepts/observability.md
       - Notifications: concepts/notifications.md

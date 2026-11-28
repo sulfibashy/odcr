@@ -55,7 +55,12 @@ def parse_filter(where: Any) -> dict[str, Any]:
     if isinstance(where, dict):
         return where
     try:
-        value = json.loads(where)
+        try:  # MongoDB extended JSON ({"$date": ...}) when pymongo is installed
+            from bson import json_util
+
+            value = json_util.loads(where)
+        except ImportError:
+            value = json.loads(where)
     except json.JSONDecodeError as exc:
         raise ValueError(f'Document filters are JSON, e.g. {{"load_id": "42"}}; got: {where}') from exc
     if not isinstance(value, dict):

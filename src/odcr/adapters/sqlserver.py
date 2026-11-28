@@ -8,6 +8,7 @@ Two Python clients are supported:
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from .base import Adapter
@@ -58,6 +59,13 @@ class SQLServerAdapter(Adapter):
         if o.get("user") or o.get("username"):
             parts += [f"UID={o.get('user') or o.get('username')}", f"PWD={o.get('password', '')}"]
         return pyodbc.connect(";".join(parts), autocommit=True)
+
+    def literal(self, value: Any) -> str:
+        if isinstance(value, dt.datetime):
+            return f"CAST('{value.strftime('%Y-%m-%d %H:%M:%S.%f')}' AS DATETIME2)"
+        if isinstance(value, dt.date):
+            return f"CAST('{value.isoformat()}' AS DATE)"
+        return super().literal(value)
 
     def limit(self, select_sql: str, n: int) -> str:
         if select_sql.upper().startswith("SELECT DISTINCT "):

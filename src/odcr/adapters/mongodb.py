@@ -80,6 +80,20 @@ class MongoDBAdapter(DocumentAdapter):
             return {}
         return infer_columns(docs, self.system_columns()) or {"_id": "objectid"}
 
+    def window_condition(self, name: str, column: str, start: Any, end: Any) -> str:
+        iso = lambda v: v.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"  # noqa: E731 - naive = UTC
+        return json.dumps({column: {"$gte": {"$date": iso(start)}, "$lt": {"$date": iso(end)}}})
+
+    def combine_where(self, *conditions: Any) -> Any:
+        given = [c for c in conditions if c]
+        if len(given) <= 1:
+            return given[0] if given else None
+        from bson import json_util
+
+        parts = [parse_filter(c) for c in given]
+
+        return json_util.dumps({"$and": parts})
+
     def count(self, name: str, where: Any = None) -> int:
         return int(self._coll(name).count_documents(parse_filter(where)))
 
