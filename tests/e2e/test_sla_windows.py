@@ -115,3 +115,34 @@ def test_generate_a_contract_from_live_data(db, config):
         assert not result.objects[0].failed, result.summary()
     finally:
         drop(db, name)
+
+
+def test_observe_mode_and_schema_severities(db, config):
+    name = object_name(db)
+    phys = load(db, name, samples.ROWS)
+    try:
+        doc = contract_doc(db, phys)
+        contract = parse_contract(doc)
+        enforced = run_contract(contract, db, config, send_notifications=False)
+        assert enforced.status == "fail" and enforced.blocks()
+
+        observed = run_contract(contract, db, config, send_notifications=False, mode="observe")
+        assert observed.status == "warn" and not observed.blocks(fail_on_warn=True), observed.summary()
+        assert not observed.objects[0].failed
+        assert any("would stop the pipeline" in r.message for r in observed.objects[0].warned)
+        assert "observe mode" in observed.summary()
+
+        doc["status"] = "draft"  # a new contract being rolled out: observe by default
+        assert run_contract(parse_contract(doc), db, config, send_notifications=False).mode == "observe"
+
+        # a column the contract expects is renamed away: missing_columns at warning severity only warns
+        doc["status"] = "active"
+        doc["schema"][0]["properties"].append({"name": "promo_code", "logicalType": "string"})
+        doc["customProperties"] = [{"property": "odcr.missingColumns", "value": "warning"}]
+        res = _results(run_contract(parse_contract(doc), db, config, send_notifications=False))
+        assert res["orders.promo_code.exists"].status == "warning"
+        doc["customProperties"] = [{"property": "odcr.missingColumns", "value": "ignore"}]
+        res = _results(run_contract(parse_contract(doc), db, config, send_notifications=False))
+        assert "orders.promo_code.exists" not in res
+    finally:
+        drop(db, name)

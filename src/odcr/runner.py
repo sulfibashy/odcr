@@ -64,14 +64,24 @@ class RunResult:
     status: str  # pass | warn | fail
     objects: list[ObjectRun] = field(default_factory=list)
     notifications: list[notify.Delivery] = field(default_factory=list)
+    mode: str = "enforce"  # enforce | observe
+    mode_reason: str = "default"
+    fail_on_warn: bool = False  # from the environment policy
 
     @property
     def passed(self) -> bool:
         return self.status != "fail"
 
+    def blocks(self, fail_on_warn: bool = False) -> bool:
+        """Should the pipeline stop? Never in observe mode."""
+        if self.mode == "observe":
+            return False
+        return self.status == "fail" or ((fail_on_warn or self.fail_on_warn) and self.status == "warn")
+
     def summary(self) -> str:
+        observe = f" [observe mode ({self.mode_reason}): reports only, never stops the pipeline]"
         lines = [f"Contract {self.contract_id} v{self.contract_version} batch={self.batch_id or '-'}: "
-                 f"{self.status.upper()}"]
+                 f"{self.status.upper()}" + (observe if self.mode == "observe" else "")]
         for o in self.objects:
             rows = o.rows_checked if o.rows_checked is not None else "?"
             lines.append(f"  {o.object_name}: {o.status.upper()} ({rows} rows, {len(o.failed)} failed, "
@@ -87,6 +97,7 @@ class RunResult:
             "contract_version": self.contract_version,
             "batch_id": self.batch_id,
             "status": self.status,
+            "mode": self.mode,
             "objects": [
                 {"run_id": o.run_id, "object": o.object_name, "status": o.status, "rows_checked": o.rows_checked,
                  "error": o.error, "checks": [r.__dict__ for r in o.results]}
@@ -100,8 +111,22 @@ class RunResult:
         }
 
 
-def _schema_checks(adapter: Adapter, obj: SchemaObject) -> tuple[list[CheckResult], set[str]]:
+def _schema_result(check_id: str, obj: SchemaObject, column: str | None, severity: str, expected: str,
+                   actual: str | None, ok: bool, message: str = "") -> CheckResult | None:
+    """A schema check result at the configured severity: error fails, warning warns, ignore drops it."""
+    if severity == "ignore":
+        return None
+    status = PASSED if ok else (WARNING if severity == "warning" else FAILED)
+    return CheckResult(check_id, "schema", obj.name, column, severity, expected, actual, status,
+                       "" if ok else message)
+
+
+def _schema_checks(adapter: Adapter, obj: SchemaObject,
+                   severities: dict[str, str] | None = None) -> tuple[list[CheckResult], set[str]]:
     """Compare the contract's columns with the live object. Returns results and the missing columns."""
+    from .policy import SCHEMA_CHECKS
+
+    sev = {**SCHEMA_CHECKS, **(severities or {})}
     live = adapter.columns(obj.physical_name)
     results: list[CheckResult] = []
     if not live:
@@ -113,19 +138,22 @@ def _schema_checks(adapter: Adapter, obj: SchemaObject) -> tuple[list[CheckResul
         key = prop.name.lower()
         if key not in live:
             missing.add(key)
-            results.append(CheckResult(f"{obj.name}.{prop.name}.exists", "schema", obj.name, prop.name,
-                                       "error", "column exists", "missing", FAILED))
-            continue
-        match = type_matches(prop.logical_type, live[key])
-        if match is not None:
-            results.append(CheckResult(f"{obj.name}.{prop.name}.type", "schema", obj.name, prop.name, "error",
-                                       f"logicalType {prop.logical_type}", live[key], PASSED if match else FAILED,
-                                       "" if match else "physical type does not match the contract"))
+            r = _schema_result(f"{obj.name}.{prop.name}.exists", obj, prop.name, sev["missing_columns"],
+                               "column exists", "missing", False, "column missing")
+        else:
+            match = type_matches(prop.logical_type, live[key])
+            r = None if match is None else _schema_result(
+                f"{obj.name}.{prop.name}.type", obj, prop.name, sev["type_mismatch"],
+                f"logicalType {prop.logical_type}", live[key], bool(match), "physical type does not match the contract")
+        if r is not None:
+            results.append(r)
     extra = sorted(set(live) - {p.name.lower() for p in obj.properties} - set(adapter.system_columns()))
     if extra and obj.properties:
-        results.append(CheckResult(f"{obj.name}.no_extra_columns", "schema", obj.name, None, "warning",
-                                   "no columns outside the contract", ", ".join(extra), WARNING,
-                                   "new columns found; add them to the contract"))
+        r = _schema_result(f"{obj.name}.no_extra_columns", obj, None, sev["extra_columns"],
+                           "no columns outside the contract", ", ".join(extra), False,
+                           "new columns found; add them to the contract")
+        if r is not None:
+            results.append(r)
     return results, missing
 
 
@@ -243,19 +271,22 @@ def _volume_result(check: Check, row_count: int | None, history: list[int]) -> C
 
 def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *, sla: list[SLA] | None = None,
                history: Callable[[str], list[int]] | None = None,
-               window_closes: datetime | None = None, now: datetime | None = None) -> ObjectRun:
+               window_closes: datetime | None = None, now: datetime | None = None,
+               schema_severities: dict[str, str] | None = None, observe: bool = False) -> ObjectRun:
     """Check one schema object.
 
     `sla`: freshness / retention checks for this object (always on the whole object, not the batch).
     `history`: row counts of previous runs, for rowCount rules with arguments.comparedTo: previousRuns.
     `window_closes`: for a time window still inside its grace period, failed completeness checks (row counts,
     volume) are reported as warnings: late data can still arrive.
+    `schema_severities`: error | warning | ignore for missing_columns, type_mismatch and extra_columns.
+    `observe`: failures are reported as warnings ("would stop the pipeline"), for new contracts and dev / test.
     """
     run_id = uuid.uuid4().hex
     started = utcnow()
     now = now or datetime.now(timezone.utc)
     window_open = window_closes is not None and now < window_closes
-    results, missing = _schema_checks(adapter, obj)
+    results, missing = _schema_checks(adapter, obj, schema_severities)
     table_missing = any(r.check_id == f"{obj.name}.exists" for r in results)
     row_count: int | None = None
     error: str | None = None
@@ -287,6 +318,15 @@ def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *,
                                            item.column, "error", "", None, SKIPPED, "column missing"))
                 continue
             results.append(_sla_result(adapter, obj, item, now))
+    if observe:
+        for r in results:
+            if r.status in (FAILED, ERROR):
+                r.message = "observe mode, would stop the pipeline" + (f": {r.message}" if r.message else "")
+                r.status = WARNING
+        if error:
+            error, results = None, results + [CheckResult(f"{obj.name}.count", "schema", obj.name, None, "error",
+                                                         "rows can be counted", None, WARNING,
+                                                         f"observe mode, would stop the pipeline: {error}")]
     statuses = [r.status for r in results] + ([ERROR] if error else [])
     return ObjectRun(run_id, obj.name, obj.physical_name, _overall(statuses), row_count, results, started,
                      utcnow(), error)
@@ -350,7 +390,7 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
                  pipeline: str | None = None, stage: str | None = None, stage_order: int | None = None,
                  send_notifications: bool = True, meta: Adapter | None = None,
                  window: str | tuple[str, datetime, datetime] | None = None, grace: Any = None,
-                 sla: bool = True) -> RunResult:
+                 sla: bool = True, mode: str | None = None) -> RunResult:
     """Validate a batch (or a whole table) against the contract and log everything in the meta tables.
 
     `where` limits the checks to one batch or micro-batch (SQL filter, or a JSON filter for MongoDB).
@@ -358,6 +398,7 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
     "event_ts:2026-11-27T10:00/1h"; until the window's end plus `grace` (e.g. "2h") has passed, failed
     completeness checks are warnings, because late data can still arrive.
     `sla=False` skips the freshness / retention checks of slaProperties.
+    `mode`: "enforce" or "observe"; by default from the contract and the environment policy (see odcr.policy).
     `meta` is where results are stored; by default the same platform as the data.
     """
     config = config or Config()
@@ -368,6 +409,9 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
     meta.meta_ensure(schema)
     _register_contract(meta, schema, contract)
 
+    from .policy import resolve
+
+    policy = resolve(contract, config, mode)
     targets = [contract.object(o) for o in objects] if objects else contract.schema
     win = parse_window(window) if isinstance(window, str) else window
     closes: datetime | None = None
@@ -395,7 +439,8 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
         if win is not None:
             obj_where = adapter.combine_where(where, adapter.window_condition(obj.physical_name, *win))
         obj_sla = [x for x in contract.sla if x.object_name == obj.name] if sla else []
-        run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, window_closes=closes)
+        run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, window_closes=closes,
+                         schema_severities=policy.schema, observe=policy.observe)
         _log_object(meta, schema, contract, run, batch_id, pipeline, stage)
         if run.status == "fail" and config.on_fail == "quarantine":
             reasons = "; ".join(f"{r.check_id}={r.actual}" for r in run.failed)
@@ -409,7 +454,8 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
                          stage_order=stage_order, details=f"contract {contract.id} v{contract.version}")
         runs.append(run)
 
-    result = RunResult(contract.id, contract.version, batch_id, _overall([r.status for r in runs]), runs)
+    result = RunResult(contract.id, contract.version, batch_id, _overall([r.status for r in runs]), runs,
+                       mode=policy.mode, mode_reason=policy.reason, fail_on_warn=policy.fail_on_warn)
 
     if send_notifications and result.status in config.notify_on:
         recips = notify.recipients(contract.contacts, config.platform_team)

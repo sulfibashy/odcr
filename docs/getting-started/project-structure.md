@@ -40,6 +40,11 @@ meta:
   schema: odcr_meta              # meta tables live here on each platform
   # connection: main             # or store all results on one platform
 on_fail: quarantine              # or: log
+environment: ${ODCR_ENV:-prod}   # which policy applies (see "Stop or alert")
+policies:
+  dev:  {mode: observe}          # report and alert, never stop
+  prod: {mode: enforce}
+schema_checks: {missing_columns: error, type_mismatch: error, extra_columns: warning}
 notifications:
   notify_on: [fail, warn]
   platform_team:

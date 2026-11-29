@@ -63,7 +63,7 @@ class OdcrContractOperator(_OdcrBase):
         with get_adapter(config.connection(self.connection)) as db:
             result = run_contract(contract, db, config, batch_id=self.batch_id, where=self.where,
                                   pipeline=self.pipeline, stage=self.stage if self.pipeline else None)
-        if result.status == "fail" or (self.fail_on_warn and result.status == "warn"):
+        if result.blocks(self.fail_on_warn):
             raise RuntimeError(result.summary())
         return result.to_dict()
 

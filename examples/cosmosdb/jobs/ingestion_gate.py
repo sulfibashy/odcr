@@ -22,4 +22,4 @@ with get_adapter(config.connection("main")) as db:
     result = run_contract(contract, db, config, batch_id=batch_id, where=WHERE.replace("{batch_id}", batch_id),
                           pipeline="orders", stage="ingestion")
     print(result.summary())
-    sys.exit(0 if result.passed else 1)
+    sys.exit(1 if result.blocks() else 0)

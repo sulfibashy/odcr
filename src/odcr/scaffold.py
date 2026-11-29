@@ -208,6 +208,18 @@ meta:
 # quarantine: failed batches are logged in quarantine_log and the command exits with code 1.
 on_fail: quarantine
 
+# What stops the pipeline, per environment (ODCR_ENV). observe: report and alert, never stop.
+environment: ${{ODCR_ENV:-prod}}
+policies:
+  dev:  {{mode: observe}}
+  test: {{mode: observe}}
+  prod: {{mode: enforce}}
+# Severity of the schema checks: error | warning | ignore (a contract can override them).
+schema_checks:
+  missing_columns: error
+  type_mismatch: error
+  extra_columns: warning
+
 notifications:
   notify_on: [fail, warn]
   # The platform team hears about every failure, on every contract.
@@ -287,7 +299,7 @@ with get_adapter(config.connection("main")) as db:
     result = run_contract(contract, db, config, batch_id=batch_id, where=WHERE.replace("{{batch_id}}", batch_id),
                           pipeline="orders", stage="ingestion")
     print(result.summary())
-    sys.exit(0 if result.passed else 1)
+    sys.exit(1 if result.blocks() else 0)
 '''
 
 

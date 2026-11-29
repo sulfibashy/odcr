@@ -287,11 +287,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         result = run_contract(contract, data, config, batch_id=args.batch_id, where=args.where,
                               objects=args.object or None, pipeline=args.pipeline, stage=args.stage,
                               send_notifications=not args.no_notify, meta=meta, window=args.window,
-                              grace=args.grace, sla=not args.no_sla)
+                              grace=args.grace, sla=not args.no_sla, mode=args.mode)
     _print(result.to_dict() if args.json else result.summary(), args.json)
-    if result.status == "fail" or (args.fail_on_warn and result.status == "warn"):
-        return EXIT_FAIL
-    return EXIT_OK
+    return EXIT_FAIL if result.blocks(args.fail_on_warn) else EXIT_OK
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
@@ -528,6 +526,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--grace", help="time late data may still arrive after the window, e.g. 2h; until then "
                                     "failed completeness checks are warnings")
     sp.add_argument("--no-sla", action="store_true", help="skip freshness / retention checks (slaProperties)")
+    sp.add_argument("--mode", choices=["enforce", "observe"],
+                    help="observe: report and alert, never stop the pipeline (default: from the contract and the "
+                         "environment policy)")
     sp.add_argument("--fail-on-warn", action="store_true", help="exit 1 on warnings too")
     sp.add_argument("--no-notify", action="store_true")
     sp.set_defaults(func=cmd_run)

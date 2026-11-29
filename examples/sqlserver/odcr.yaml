@@ -27,6 +27,18 @@ meta:
 # quarantine: failed batches are logged in quarantine_log and the command exits with code 1.
 on_fail: quarantine
 
+# What stops the pipeline, per environment (ODCR_ENV). observe: report and alert, never stop.
+environment: ${ODCR_ENV:-prod}
+policies:
+  dev:  {mode: observe}
+  test: {mode: observe}
+  prod: {mode: enforce}
+# Severity of the schema checks: error | warning | ignore (a contract can override them).
+schema_checks:
+  missing_columns: error
+  type_mismatch: error
+  extra_columns: warning
+
 notifications:
   notify_on: [fail, warn]
   # The platform team hears about every failure, on every contract.

@@ -231,7 +231,7 @@ usage: odcr run [-h] [--contract-id CONTRACT_ID] [--for-object FOR_OBJECT] [--co
                 [--contracts-ref CONTRACTS_REF] [--config CONFIG] [--connection CONNECTION]
                 [--json] [--batch-id BATCH_ID] [--where WHERE] [--object OBJECT]
                 [--pipeline PIPELINE] [--stage STAGE] [--window WINDOW] [--grace GRACE] [--no-sla]
-                [--fail-on-warn] [--no-notify]
+                [--mode {enforce,observe}] [--fail-on-warn] [--no-notify]
                 [contract]
 
 positional arguments:
@@ -262,6 +262,9 @@ options:
   --grace GRACE         time late data may still arrive after the window, e.g. 2h; until then
                         failed completeness checks are warnings
   --no-sla              skip freshness / retention checks (slaProperties)
+  --mode {enforce,observe}
+                        observe: report and alert, never stop the pipeline (default: from the
+                        contract and the environment policy)
   --fail-on-warn        exit 1 on warnings too
   --no-notify
 ```

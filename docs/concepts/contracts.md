@@ -48,7 +48,8 @@ as documentation. See [Freshness, late data and completeness](freshness-and-comp
 
 Comparators: `mustBe`, `mustNotBe`, `mustBeGreaterThan`, `mustBeGreaterOrEqualTo`, `mustBeLessThan`,
 `mustBeLessOrEqualTo`, `mustBeBetween`, `mustNotBeBetween`. Without a comparator a count of bad rows must be 0.
-`unit: percent` compares as a percentage of rows. `severity: warning` notifies without failing.
+`unit: percent` compares as a percentage of rows. `severity: warning` notifies without failing — see
+[Stop or alert](stop-or-alert.md) for schema check severities, observe mode and policies per environment.
 
 ```yaml
 quality:

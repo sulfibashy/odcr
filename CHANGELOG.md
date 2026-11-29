@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+### Added
+- **Observe mode:** every check runs, results are logged and owners alerted, but nothing stops the pipeline;
+  failures show as warnings "observe mode, would stop the pipeline". For rolling out new contracts and for dev /
+  test. Chosen by `odcr run --mode`, the contract (`customProperties` `odcr.mode`), the contract's ODCS
+  `status` (`draft` / `proposed` observe, `active` enforces) or the environment policy.
+- **Policies per environment** in odcr.yaml: `environment: ${ODCR_ENV:-prod}` selects one of `policies`
+  (`mode`, `fail_on_warn`, `schema_checks`).
+- **Configurable schema check severities:** `missing_columns`, `type_mismatch` and `extra_columns` as `error`,
+  `warning` or `ignore` — defaults in odcr.yaml, per environment, or per contract (`odcr.missingColumns`,
+  `odcr.typeMismatch`, `odcr.extraColumns`).
+- `RunResult.blocks()` and `mode`; the Airflow operator and generated job scripts follow the policy.
+- Docs: "Stop or alert".
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

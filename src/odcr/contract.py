@@ -362,6 +362,12 @@ def parse_contract(doc: Any, path: str | None = None, text: str | None = None) -
             )
         )
     sla = _parse_sla(doc, objects, problems)
+    from .policy import PolicyError, contract_settings
+
+    try:
+        contract_settings(doc)
+    except PolicyError as exc:
+        problems.append(str(exc))
     if problems:
         raise ContractError(f"Invalid contract {path or ''}".strip(), problems)
 

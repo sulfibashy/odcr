@@ -27,7 +27,7 @@ For every batch, micro-batch or file, odcr:
 | --- | --- |
 | **Checks** | schema (missing columns, wrong types, drift) and quality rules (nulls, duplicates, valid values, row counts, custom SQL) |
 | **Watches time** | freshness from the contract's SLAs, event-time windows with a grace period for late data, volume against earlier runs |
-| **Decides** | pass, warn, or fail and quarantine — the exit code stops your pipeline |
+| **Decides** | pass, warn, or fail and quarantine — the exit code stops your pipeline; observe mode and per-environment policies decide what may stop it |
 | **Notifies** | the source team and the platform team: Slack, Teams, email, Google Chat, Discord, PagerDuty, Opsgenie, webhooks |
 | **Logs** | every run, check and alert in meta tables created **on the platform itself** |
 | **Reconciles** | source against target per batch — even Oracle → Snowflake or ADLS files → Databricks |
