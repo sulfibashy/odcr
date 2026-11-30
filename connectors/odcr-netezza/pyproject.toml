@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odcr-netezza"
-version = "0.3.2"
+version = "0.3.3.dev0"
 description = "odcr connector for IBM Netezza: installs odcr with the netezza driver."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,7 +12,7 @@ license = "Apache-2.0"
 authors = [{ name = "sulfibashy" }, { name = "odcr contributors" }]
 keywords = ["data contracts", "ODCS", "data quality", "odcr", "netezza"]
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent", "Topic :: Database"]
-dependencies = ["odcr[netezza]==0.3.2"]
+dependencies = ["odcr[netezza]==0.3.3.dev0"]
 
 [project.urls]
 Homepage = "https://github.com/sulfibashy/odcr"
