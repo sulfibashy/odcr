@@ -65,6 +65,7 @@ nav:
       - SAP HANA: adapters/saphana.md
       - Hive / Spark SQL: adapters/hive.md
       - Impala: adapters/impala.md
+      - Netezza: adapters/netezza.md
       - Snowflake: adapters/snowflake.md
       - Databricks: adapters/databricks.md
       - BigQuery: adapters/bigquery.md

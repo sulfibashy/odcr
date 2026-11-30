@@ -109,6 +109,7 @@ def test_quote_policy_needed_keeps_simple_names_unquoted():
     ("oracle", "SELECT x FROM t FETCH FIRST 5 ROWS ONLY"), ("db2", "SELECT x FROM t FETCH FIRST 5 ROWS ONLY"),
     ("teradata", "SELECT TOP 5 x FROM t"), ("clickhouse", "SELECT x FROM t LIMIT 5"),
     ("saphana", "SELECT x FROM t LIMIT 5"), ("hive", "SELECT x FROM t LIMIT 5"),
+    ("netezza", "SELECT x FROM t LIMIT 5"),
 ])
 def test_limit(name, expected):
     assert make(name).limit("SELECT x FROM t", 5) == expected
@@ -184,7 +185,7 @@ def test_build_checks():
 
 @pytest.mark.parametrize("name", ["postgres", "mysql", "sqlserver", "oracle", "snowflake", "databricks", "bigquery",
                                   "trino", "duckdb", "sqlite", "db2", "redshift", "athena", "synapse", "fabric",
-                                  "clickhouse", "vertica", "teradata", "saphana", "hive", "impala"])
+                                  "clickhouse", "vertica", "teradata", "saphana", "hive", "impala", "netezza"])
 def test_metric_sql_for_every_sql_adapter(name):
     a = make(name)
     obj = contract().schema[0]
@@ -211,7 +212,8 @@ def test_sql_adapter_rejects_other_engines():
                                          ("trino", "TIMESTAMP(6)"), ("sqlite", "TEXT"), ("duckdb", "VARCHAR"),
                                          ("clickhouse", "ENGINE = MergeTree"), ("vertica", "CREATE SCHEMA IF NOT EXISTS"),
                                          ("teradata", "MULTISET"), ("saphana", "CREATE COLUMN TABLE"),
-                                         ("hive", "STRING"), ("impala", "BIGINT")])
+                                         ("hive", "STRING"), ("impala", "BIGINT"),
+                                         ("netezza", "DISTRIBUTE ON RANDOM")])
 def test_meta_ddl_per_dialect(name, marker):
     stmts = ddl(make(name), "odcr_meta")
     assert sum(1 for s in stmts if " TABLE " in s) == len(TABLES)
@@ -295,3 +297,12 @@ def test_sqlserver_windows_authentication(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyodbc", fake)
     make("sqlserver", host="sql01", database="dw", trusted_connection="yes")._connect()
     assert "Trusted_Connection=yes" in seen["cs"] and "UID=" not in seen["cs"]
+
+
+def test_netezza_specifics():
+    import datetime as dt
+    nz = make("netezza")
+    assert nz.literal(dt.date(2026, 1, 2)) == "CAST('2026-01-02' AS DATE)"
+    assert nz.meta_table("odcr_meta", "validation_runs") == "odcr_meta_validation_runs"
+    assert make("sqlserver").aggregate_expr("emptyCount", "s") == "SUM(CASE WHEN LTRIM(RTRIM([s])) = '' THEN 1 ELSE 0 END)"
+    assert make("postgres").aggregate_expr("emptyCount", "s") == "SUM(CASE WHEN TRIM(\"s\") = '' THEN 1 ELSE 0 END)"

@@ -14,6 +14,7 @@ For Cosmos DB for MongoDB, use the `mongodb` adapter instead.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -159,9 +160,23 @@ class CosmosDBAdapter(DocumentAdapter):
             return rows[0] if rows else 0
         if func == "distinctCount":
             return len([v for v in self.distinct_values(name, where, column or "", 10_000_000) if v is not None])
+        if func == "emptyCount":
+            cond = f"IS_STRING({prop(column or '')}) AND TRIM({prop(column or '')}) = ''"
+            rows = self._query(container, "SELECT VALUE COUNT(1) FROM c" + where_clause(where, cond))
+            return rows[0] if rows else 0
         fn = {"sum": "SUM", "min": "MIN", "max": "MAX"}[func]
         rows = self._query(container, f"SELECT VALUE {fn}({prop(column or '')}) FROM c" + where_clause(where))
         return rows[0] if rows else None
+
+    def aggregate_by(self, name: str, where: Any, partition: str,
+                     measures: list[tuple[str, str | None]]) -> dict[Any, list[Any]]:
+        """Per partition value: Cosmos DB has no COUNT(DISTINCT) in GROUP BY, so one query per measure."""
+        out: dict[Any, list[Any]] = {}
+        for value in self.distinct_values(name, where, partition, 100_000):
+            cond = f"{prop(partition)} = {json.dumps(value)}" if value is not None else is_null(partition)
+            scoped = f"({where}) AND ({cond})" if where else cond
+            out[value] = [self.aggregate(name, scoped, f, c) for f, c in measures]
+        return out
 
     def distinct_values(self, name: str, where: Any, column: str, limit: int) -> list[Any]:
         rows = self._query(self._container(name), f"SELECT DISTINCT VALUE {prop(column)} FROM c" + where_clause(where))

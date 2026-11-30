@@ -148,12 +148,41 @@ class MongoDBAdapter(DocumentAdapter):
             return coll.count_documents(_and(base, {column: None}))
         if func == "distinctCount":
             return len([v for v in coll.distinct(column, base) if v is not None])
+        if func == "emptyCount":
+            return coll.count_documents(_and(base, {column: {"$regex": r"^\s*$"}}))
         op = {"sum": "$sum", "min": "$min", "max": "$max"}[func]
         rows = list(coll.aggregate([{"$match": base}, {"$group": {"_id": None, "v": {op: f"${column}"}}}]))
         return rows[0]["v"] if rows else None
 
     def distinct_values(self, name: str, where: Any, column: str, limit: int) -> list[Any]:
         return self._coll(name).distinct(column, parse_filter(where))[:limit]
+
+    def aggregate_by(self, name: str, where: Any, partition: str,
+                     measures: list[tuple[str, str | None]]) -> dict[Any, list[Any]]:
+        """Measures per partition value, computed from the matching documents."""
+        from collections import defaultdict
+
+        groups: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+        fields = {partition} | {c for _, c in measures if c}
+        for doc in self._coll(name).find(parse_filter(where), {f: 1 for f in fields}):
+            groups[doc.get(partition)].append(doc)
+
+        def measure(docs: list[dict[str, Any]], func: str, col: str | None) -> Any:
+            vals = [d.get(col) for d in docs] if col else []
+            present = [v for v in vals if v is not None]
+            if func == "rowCount":
+                return len(docs)
+            if func == "nullCount":
+                return len(vals) - len(present)
+            if func == "emptyCount":
+                return sum(1 for v in present if isinstance(v, str) and not v.strip())
+            if func == "distinctCount":
+                return len({str(v) for v in present})
+            if not present:
+                return None
+            return {"sum": sum, "min": min, "max": max}[func](present)
+
+        return {k: [measure(docs, f, c) for f, c in measures] for k, docs in groups.items()}
 
     # ---------------------------------------------------------------- meta (collections in the meta database)
     def meta_ensure(self, schema: str) -> None:

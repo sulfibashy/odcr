@@ -6,7 +6,7 @@ The `db` fixture runs every end-to-end test against every adapter that is reacha
 * with a server:   postgres, mysql, mariadb, sqlserver, oracle, trino, clickhouse, mongodb, kafka
                    (see docker-compose.yml)
 * with credentials: snowflake, databricks, bigquery, redshift, athena, synapse, fabric, cosmosdb, db2, vertica,
-                   teradata, saphana, hive, impala, eventhubs
+                   teradata, saphana, hive, impala, eventhubs, netezza
 
 Servers are found through environment variables (defaults match docker-compose.yml):
   ODCR_PG_HOST, ODCR_MYSQL_HOST, ODCR_MARIADB_HOST, ODCR_MSSQL_HOST, ODCR_ORACLE_HOST, ODCR_TRINO_HOST,
@@ -35,7 +35,7 @@ from odcr.scaffold import contract_yaml
 ALWAYS = ("duckdb", "sqlite", "files", "mongodb", "kafka")
 SERVERS = ("postgres", "mysql", "mariadb", "sqlserver", "oracle", "trino", "clickhouse")
 CLOUD = ("snowflake", "databricks", "bigquery", "redshift", "athena", "synapse", "fabric", "cosmosdb", "db2",
-         "vertica", "teradata", "saphana", "hive", "impala", "eventhubs")
+         "vertica", "teradata", "saphana", "hive", "impala", "eventhubs", "netezza")
 TARGETS = ALWAYS + SERVERS + CLOUD
 
 _TMP = Path(os.environ.get("ODCR_TEST_TMP", "")) if os.environ.get("ODCR_TEST_TMP") else None

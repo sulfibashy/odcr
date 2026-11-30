@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-30
+
+### Added
+- **Per-partition fingerprints in reconciliation:** `partitionBy: order_date` (or `{source: ..., target: ...}`)
+  compares every check per partition value in one `GROUP BY` query per side, and names the partitions that differ.
+  Catches differences that cancel out in a batch total, and decimal scale drift. Partition values are normalised
+  across engines (dates vs midnight timestamps, `42` vs `42.0`, CHAR padding).
+- **`emptyCount`** reconciliation check: empty and blank strings, next to `nullCount` — for NULL-versus-''
+  conversions between engines (Oracle stores '' as NULL).
+- **IBM Netezza** adapter: `pip install odcr-netezza` (IBM's nzpy driver). Not yet tested against a live
+  Netezza: testers welcome.
+- Docs: per-partition reconciliation, NULL versus empty string, decimal scale drift.
+
 ## [0.3.1] - 2026-11-29
 
 ### Added

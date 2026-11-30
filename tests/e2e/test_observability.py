@@ -157,3 +157,60 @@ def test_config_type_alias(session_tmp):
     a = get_adapter({"type": "adls", "meta_path": str(session_tmp / "x.duckdb")})
     assert a.dialect == "files"
     assert isinstance(Config().meta_schema, str)
+
+
+def partition_spec(src: str, tgt: str) -> dict:
+    return {"kind": "Reconciliation", "id": "orders-partitions", "partitionBy": "order_date",
+            "source": {"object": src}, "target": {"object": tgt},
+            "checks": [{"type": "rowCount"}, {"type": "sum", "column": "amount"},
+                       {"type": "emptyCount", "column": "status"}, {"type": "nullCount", "column": "status"},
+                       {"type": "missingKeys", "column": "order_id"}]}
+
+
+def test_reconcile_per_partition(db, config):
+    src, tgt = object_name(db), object_name(db)
+    rows = list(samples.ROWS)
+    rows[1] = rows[1][:2] + ("",) + rows[1][3:]                       # 2026-11-01: '' instead of PAID
+    rows[2] = rows[2][:3] + (Decimal("30.30"),) + rows[2][4:]          # 2026-11-02: decimal scale drift
+    src_p, tgt_p = load(db, src, samples.ROWS), load(db, tgt, rows[:-1])  # 2026-11-03: last row lost
+    try:
+        res = run_reconciliation(parse_reconciliation(partition_spec(src_p, tgt_p)), db, db, config,
+                                 send_notifications=False)
+        by = {r.check_id: r for r in res.results}
+        assert res.status == "fail"
+        assert by["rowCount"].status == "failed" and "1 of 3 partitions differ: 2026-11-03" in by["rowCount"].message
+        assert by["sum(amount)"].status == "failed" and by["sum(amount)"].difference == "2", res.summary()
+        assert "rowCount[order_date=2026-11-03]" in by and "sum(amount)[order_date=2026-11-02]" in by
+        # '' stays '' on most engines (emptyCount differs); Oracle and some file readers turn it into NULL
+        blank = [c for c in ("emptyCount(status)", "nullCount(status)") if by[c].status == "failed"]
+        assert len(blank) == 1 and "2026-11-01" in by[blank[0]].message, res.summary()
+        assert by["missingKeys(order_id)"].status == "failed"
+        assert "order_date=" not in res.summary()  # per-partition details are summarised, not repeated
+    finally:
+        drop(db, src)
+        drop(db, tgt)
+
+
+@pytest.mark.parametrize("source,target", [("duckdb", "sqlite"), ("postgres", "mysql"), ("mongodb", "duckdb"),
+                                           ("sqlserver", "postgres"), ("oracle", "postgres"), ("trino", "duckdb"),
+                                           ("clickhouse", "postgres"), ("kafka", "duckdb")])
+def test_reconcile_partitions_across_platforms(source, target, config, session_tmp):
+    """Partition values come back as dates, datetimes or strings depending on the engine; they must still match."""
+    s_opts, t_opts = require(source, session_tmp), require(target, session_tmp)
+    s, t = get_adapter(s_opts).connect(), get_adapter(t_opts).connect()
+    s.test_tmp = t.test_tmp = session_tmp
+    s_name, t_name = object_name(s), object_name(t)
+    try:
+        s_p = load(s, s_name, samples.ROWS)
+        t_p = load(t, t_name, samples.ROWS[:-1])
+        spec = partition_spec(s_p, t_p)
+        spec["checks"] = [{"type": "rowCount"}, {"type": "sum", "column": "amount", "tolerance": 0.001}]
+        res = run_reconciliation(parse_reconciliation(spec), s, t, config, send_notifications=False)
+        by = {r.check_id: r for r in res.results}
+        assert by["rowCount"].message.startswith("1 of 3 partitions differ: 2026-11-03"), res.summary()
+        assert by["sum(amount)"].message.startswith("1 of 3 partitions differ: 2026-11-03"), res.summary()
+    finally:
+        drop(s, s_name)
+        drop(t, t_name)
+        s.close()
+        t.close()

@@ -23,6 +23,7 @@ which drivers are installed.
 | [SAP HANA](saphana.md) | `saphana` | SAP HANA Cloud, on-premise, SAP Datasphere | `pip install odcr-saphana` | with credentials |
 | [Apache Hive / Spark SQL](hive.md) | `hive` | on-premise Hadoop, Cloudera CDP, Amazon EMR, Google Dataproc, Azure HDInsight | `pip install odcr-hive` | with credentials |
 | [Apache Impala](impala.md) | `impala` | Cloudera CDP / CDH, on-premise | `pip install odcr-impala` | with credentials |
+| [IBM Netezza](netezza.md) | `netezza` | Netezza Performance Server on-premise and on cloud | `pip install odcr-netezza` | with credentials |
 | [Snowflake](snowflake.md) | `snowflake` | AWS, Azure, GCP | `pip install odcr-snowflake` | with credentials |
 | [Databricks](databricks.md) | `databricks` | Azure, AWS, GCP | `pip install odcr-databricks` | with credentials |
 | [Google BigQuery](bigquery.md) | `bigquery` | GCP | `pip install odcr-bigquery` | with credentials |

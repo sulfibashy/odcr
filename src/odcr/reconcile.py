@@ -30,7 +30,8 @@ from .adapters.base import Adapter
 from .config import Config
 from .contract import Contact, ContractError
 
-AGGREGATES = {"rowCount", "sum", "min", "max", "distinctCount", "nullCount"}
+AGGREGATES = {"rowCount", "sum", "min", "max", "distinctCount", "nullCount", "emptyCount"}
+MAX_PARTITION_DETAILS = 20  # differing partitions stored as separate results
 CHECK_TYPES = AGGREGATES | {"missingKeys"}
 
 
@@ -64,6 +65,8 @@ class Reconciliation:
     checks: list[ReconCheck]
     contract: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    source_partition: str | None = None  # partitionBy: compare a fingerprint per partition value
+    target_partition: str | None = None
 
 
 @dataclass
@@ -95,6 +98,8 @@ class ReconResult:
     def summary(self) -> str:
         lines = [f"Reconciliation {self.recon_id} batch={self.batch_id or '-'}: {self.status.upper()}"]
         for r in self.results:
+            if "[" in r.check_id:  # one row per differing partition: already summarised
+                continue
             mark = "ok" if r.status == "passed" else r.status
             lines.append(f"  - [{mark}] {r.check_id}: source={r.source_value} target={r.target_value}"
                          + (f" diff={r.difference}" if r.difference not in (None, "0") else "")
@@ -132,9 +137,17 @@ def parse_reconciliation(doc: Any) -> Reconciliation:
                                  int(c.get("maxKeys", 1_000_000)), c.get("name")))
     source = _side(doc.get("source"), "source", problems)
     target = _side(doc.get("target"), "target", problems)
+    part = doc.get("partitionBy")
+    sp = tp = None
+    if isinstance(part, dict):
+        sp, tp = part.get("source"), part.get("target")
+        if not (sp and tp):
+            problems.append("partitionBy needs a column, or source and target columns")
+    elif part not in (None, ""):
+        sp = tp = str(part)
     if problems:
         raise ContractError("Invalid reconciliation", problems)
-    return Reconciliation(str(doc["id"]), source, target, checks, doc.get("contract"), doc)
+    return Reconciliation(str(doc["id"]), source, target, checks, doc.get("contract"), doc, sp, tp)
 
 
 def load_reconciliation(path: str | Path) -> Reconciliation:
@@ -158,6 +171,64 @@ def _fmt(v: Any) -> str | None:
         return None
     f = _num(v)
     return f"{f:g}" if f is not None and not isinstance(v, str) else str(v)
+
+
+def partition_key(v: Any) -> str:
+    """One text form for a partition value from any engine: 2026-11-27 whether it came back as a date or a
+    midnight datetime, 42 whether int, Decimal or float, CHAR padding removed."""
+    import datetime as dt
+    from decimal import Decimal
+
+    if v is None:
+        return "NULL"
+    if hasattr(v, "to_pydatetime"):
+        v = v.to_pydatetime()
+    if isinstance(v, dt.datetime):
+        return v.date().isoformat() if v.time() == dt.time() and v.tzinfo is None else v.isoformat(sep=" ")
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, (float, Decimal)):
+        d = Decimal(str(v))
+        return str(int(d)) if d == d.to_integral_value() else format(d.normalize(), "f")
+    return str(v).strip()
+
+
+def _partitioned(recon: Reconciliation, source: Adapter, target: Adapter, batch_id: str | None,
+                 checks: list[ReconCheck]) -> list[ReconCheckResult]:
+    """Compare every aggregate check per partition, in one GROUP BY query per side."""
+    src = source.aggregate_by(recon.source.object, _where(recon.source, batch_id), recon.source_partition or "",
+                              [(c.type, c.source_column) for c in checks])
+    tgt = target.aggregate_by(recon.target.object, _where(recon.target, batch_id), recon.target_partition or "",
+                              [(c.type, c.target_column) for c in checks])
+    src = {partition_key(k): v for k, v in src.items()}
+    tgt = {partition_key(k): v for k, v in tgt.items()}
+    keys = sorted(set(src) | set(tgt))
+    out: list[ReconCheckResult] = []
+    for i, check in enumerate(checks):
+        empty = 0 if check.type in ("rowCount", "nullCount", "emptyCount", "distinctCount") else None
+        bad: list[tuple[str, ReconCheckResult]] = []
+        for k in keys:
+            s_val = src[k][i] if k in src else empty
+            t_val = tgt[k][i] if k in tgt else empty
+            r = _compare(check, s_val, t_val)
+            if r.status != "passed":
+                note = " (only in source)" if k not in tgt else " (only in target)" if k not in src else ""
+                r.message = (r.message + note).strip()
+                bad.append((k, r))
+        examples = "; ".join(f"{k}: source {r.source_value}, target {r.target_value}" for k, r in bad[:5])
+        out.append(ReconCheckResult(
+            check.check_id, check.type, check.source_column, f"{len(src)} partitions", f"{len(tgt)} partitions",
+            str(len(bad)), "", "failed" if bad else "passed",
+            f"{len(bad)} of {len(keys)} partitions differ: {examples}" + (" ..." if len(bad) > 5 else "")
+            if bad else f"all {len(keys)} partitions match"))
+        for k, r in bad[:MAX_PARTITION_DETAILS]:
+            r.check_id = f"{check.check_id}[{recon.source_partition}={k}]"
+            out.append(r)
+    return out
 
 
 def _where(side: Side, batch_id: str | None) -> str | None:
@@ -208,7 +279,18 @@ def run_reconciliation(recon: Reconciliation, source: Adapter, target: Adapter, 
     try:
         source.connect()
         target.connect()
-        for check in recon.checks:
+        checks = recon.checks
+        if recon.source_partition:
+            per_partition = [c for c in checks if c.type != "missingKeys"]
+            checks = [c for c in checks if c.type == "missingKeys"]
+            try:
+                results.extend(_partitioned(recon, source, target, batch_id, per_partition))
+            except Exception as exc:  # noqa: BLE001
+                source._rollback()
+                target._rollback()
+                results.append(ReconCheckResult("partitions", "partitionBy", recon.source_partition, None, None,
+                                                None, "", "error", f"partition comparison could not run: {exc}"))
+        for check in checks:
             try:
                 if check.type == "missingKeys":
                     sk = _keys(source, recon.source, check.source_column or "", batch_id, check.max_keys)

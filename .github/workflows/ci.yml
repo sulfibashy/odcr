@@ -160,6 +160,7 @@ jobs:
       ODCR_TEST_HIVE: ${{ secrets.ODCR_TEST_HIVE }}
       ODCR_TEST_IMPALA: ${{ secrets.ODCR_TEST_IMPALA }}
       ODCR_TEST_EVENTHUBS: ${{ secrets.ODCR_TEST_EVENTHUBS }}
+      ODCR_TEST_NETEZZA: ${{ secrets.ODCR_TEST_NETEZZA }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

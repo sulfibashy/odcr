@@ -1,0 +1,58 @@
+# odcr project configuration. ${VAR} and ${VAR:-default} come from environment variables or .env;
+# ${file:/run/secrets/name} reads a secret file; ${keyring:NAME} reads the OS keychain (odcr secret set NAME).
+# Never put passwords or tokens in this file.
+name: netezza_example
+
+# The central contract repository. A folder in this project, or a shared Git repository:
+#   contracts: {git: https://github.com/acme/data-contracts.git, ref: main, path: contracts, token_env: GIT_TOKEN}
+contracts:
+  path: contracts
+
+connections:
+  main:
+    type: netezza
+    host: ${NETEZZA_HOST}
+    port: ${NETEZZA_PORT:-5480}
+    database: ${NETEZZA_DATABASE}
+    schema: ${NETEZZA_SCHEMA:-ADMIN}
+    user: ${NETEZZA_USER}
+    password: ${NETEZZA_PASSWORD:-}
+    security_level: ${NETEZZA_SECURITY_LEVEL:-1}
+
+# Meta tables (runs, check results, quarantine, notifications, reconciliation, pipeline events) are
+# created in this schema on the platform itself. Use `connection:` to store them on another platform.
+meta:
+  schema: odcr_meta
+
+# quarantine: failed batches are logged in quarantine_log and the command exits with code 1.
+on_fail: quarantine
+
+# What stops the pipeline, per environment (ODCR_ENV). observe: report and alert, never stop.
+environment: ${ODCR_ENV:-prod}
+policies:
+  dev:  {mode: observe}
+  test: {mode: observe}
+  prod: {mode: enforce}
+# Severity of the schema checks: error | warning | ignore (a contract can override them).
+schema_checks:
+  missing_columns: error
+  type_mismatch: error
+  extra_columns: warning
+
+notifications:
+  notify_on: [fail, warn]
+  # The platform team hears about every failure, on every contract.
+  # (The odcr command already prints results; add `- type: console` for library / Python API use.)
+  platform_team:
+    - type: teams
+      url: ${PLATFORM_TEAMS_WEBHOOK}
+  # How email is sent (for platform_team and for contracts whose support channel is email).
+  # Providers: smtp-relay, microsoft365, aws-ses (no passwords), smtp / gmail (password in the OS keychain).
+  mail:                        # company relay: no password
+    provider: smtp-relay
+    host: ${SMTP_HOST:-smtp.example.com}
+    port: ${SMTP_PORT:-25}
+    starttls: true             # encrypt when the relay supports it
+    from: odcr-alerts@example.com
+  # ca_bundle: /etc/ssl/certs/corporate-ca.pem   # private CA / TLS-inspecting proxy
+  # proxy: http://proxy.example.com:8080

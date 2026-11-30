@@ -19,6 +19,7 @@ class SQLServerAdapter(Adapter):
     quote_open, quote_close = "[", "]"
     default_schema_sql = "SELECT SCHEMA_NAME()"
     ignore_errors = ("there is already an object named", "already exists")
+    trim_sql = "LTRIM(RTRIM({}))"  # TRIM() needs SQL Server 2017
 
     def __init__(self, **options: Any):
         super().__init__(**options)

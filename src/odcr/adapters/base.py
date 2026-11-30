@@ -379,8 +379,34 @@ class Adapter:
             "max": f"MAX({q(column)})" if column else "",
             "distinctCount": f"COUNT(DISTINCT {q(column)})" if column else "",
             "nullCount": f"SUM(CASE WHEN {q(column)} IS NULL THEN 1 ELSE 0 END)" if column else "",
-        }[func]
+        }.get(func) or self.aggregate_expr(func, column)
         return self.scalar(f"SELECT {expr} FROM {self.relation(name, where)}")
+
+    trim_sql = "TRIM({})"  # SQL Server 2016: LTRIM(RTRIM(...))
+
+    def aggregate_expr(self, func: str, column: str | None) -> str:
+        """SQL for one reconciliation measure."""
+        q = self.quote
+        if func == "rowCount":
+            return "COUNT(*)"
+        if not column:
+            raise ValueError(f"{func} needs a column")
+        col = q(column)
+        return {
+            "sum": f"SUM({col})", "min": f"MIN({col})", "max": f"MAX({col})",
+            "distinctCount": f"COUNT(DISTINCT {col})",
+            "nullCount": f"SUM(CASE WHEN {col} IS NULL THEN 1 ELSE 0 END)",
+            # '' and blanks; Oracle stores '' as NULL, so moving data in or out of Oracle shows up here
+            "emptyCount": f"SUM(CASE WHEN {self.trim_sql.format(col)} = '' THEN 1 ELSE 0 END)",
+        }[func]
+
+    def aggregate_by(self, name: str, where: str | None, partition: str,
+                     measures: list[tuple[str, str | None]]) -> dict[Any, list[Any]]:
+        """Measures per partition value, in one GROUP BY query: {partition value: [measure values]}."""
+        col = self.quote(partition)
+        exprs = ", ".join(self.aggregate_expr(f, c) for f, c in measures)
+        rows = self.fetchall(f"SELECT {col}, {exprs} FROM {self.relation(name, where)} GROUP BY {col}")
+        return {r[0]: list(r[1:]) for r in rows}
 
     def window_condition(self, name: str, column: str, start: dt.datetime, end: dt.datetime) -> str:
         """A filter for start <= column < end, with DATE literals for date columns."""

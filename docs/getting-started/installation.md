@@ -34,6 +34,7 @@ odcr adapters                                   # what is supported and what is 
 | `odcr-clickhouse` | ClickHouse, ClickHouse Cloud, Altinity, Aiven |
 | `odcr-hive` | Apache Hive, Spark SQL Thrift server (Cloudera, EMR, Dataproc, HDInsight) |
 | `odcr-impala` | Apache Impala (Cloudera) |
+| `odcr-netezza` | IBM Netezza Performance Server |
 | `odcr-trino` | Trino, Starburst, Presto |
 | `odcr-snowflake` | Snowflake |
 | `odcr-databricks` | Databricks on Azure, AWS and GCP |
