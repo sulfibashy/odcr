@@ -53,7 +53,7 @@ def _custom_rule(info: AdapterInfo) -> str:
 
 def contract_yaml(info: AdapterInfo) -> str:
     return f"""# ODCS v3 data contract (Open Data Contract Standard). One file per dataset; reviewed like code.
-apiVersion: v3.0.2
+apiVersion: v3.1.0
 kind: DataContract
 id: orders
 name: Orders

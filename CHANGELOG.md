@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `odcr init` and `odcr generate` write `apiVersion: v3.1.0`: the contracts use ODCS 3.1 quality syntax (`metric`)
+  and validate against the official ODCS v3.1.0 JSON schema, which is now part of the test-suite.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

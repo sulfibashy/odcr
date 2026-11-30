@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -52,3 +54,32 @@ def test_docker_entrypoint_knows_every_command():
     sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
     for name in sub.choices:
         assert f"|{name}|" in script or f"|{name})" in script, f"docker-entrypoint.sh does not route '{name}'"
+
+
+def test_contracts_odcr_writes_are_valid_odcs_3_1():
+    """Scaffolded and generated contracts, with SLAs, odcr customProperties and volume rules, validate against the
+    official ODCS v3.1.0 JSON schema (tests/fixtures, from bitol-io/open-data-contract-standard, Apache-2.0)."""
+    import json
+
+    import yaml
+
+    jsonschema = pytest.importorskip("jsonschema")
+    from odcr import samples
+    from odcr.adapters import get_adapter
+    from odcr.generate import generate_contract
+
+    schema = json.loads((ROOT / "tests" / "fixtures" / "odcs-json-schema-v3.1.0.json").read_text())
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    doc = yaml.safe_load((ROOT / "examples" / "duckdb" / "contracts" / "sales" / "orders.odcs.yaml").read_text())
+    doc["slaDefaultElement"] = "orders.order_date"
+    doc["slaProperties"] = [{"property": "latency", "value": 2, "valueExt": 6, "unit": "h"}]
+    doc["customProperties"] = [{"property": "odcr.mode", "value": "observe"},
+                               {"property": "odcr.extraColumns", "value": "error"}]
+    doc["schema"][0]["quality"].append({"name": "orders.volume", "metric": "rowCount", "mustBeBetween": [50, 200],
+                                        "arguments": {"comparedTo": "previousRuns", "minRuns": 2}})
+    with get_adapter({"type": "duckdb"}) as db:
+        db.create_sample("orders", samples.COLUMNS, samples.ROWS)
+        generated = generate_contract(db, "orders", owner="order-team")
+    for name, contract in (("scaffolded", doc), ("generated", generated)):
+        errors = [f"{list(e.path)}: {e.message}" for e in validator.iter_errors(contract)]
+        assert not errors, f"{name} contract is not valid ODCS 3.1.0: {errors}"
