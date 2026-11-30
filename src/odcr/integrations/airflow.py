@@ -41,30 +41,25 @@ class _OdcrBase(BaseOperator):
 class OdcrContractOperator(_OdcrBase):
     """Check a batch against its contract; the task fails when the contract is broken."""
 
-    template_fields = ("batch_id", "where", "contract_id", "contract_path")
+    template_fields = ("batch_id", "where", "contract_id", "contract_path", "window")
 
     def __init__(self, *, contract_id: str | None = None, contract_path: str | None = None,
                  batch_id: str | None = None, where: str | None = None, pipeline: str | None = None,
-                 stage: str | None = "ingestion", fail_on_warn: bool = False, **kwargs: Any) -> None:
+                 stage: str | None = "ingestion", fail_on_warn: bool = False, window: str | None = None,
+                 grace: str | None = None, mode: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.contract_id, self.contract_path = contract_id, contract_path
         self.batch_id, self.where, self.pipeline, self.stage = batch_id, where, pipeline, stage
-        self.fail_on_warn = fail_on_warn
+        self.fail_on_warn, self.window, self.grace, self.mode = fail_on_warn, window, grace, mode
 
     def execute(self, context: Any = None) -> dict[str, Any]:
-        from odcr.adapters import get_adapter
-        from odcr.contract import load_contract
-        from odcr.repository import ContractRepository
-        from odcr.runner import run_contract
+        from odcr.integrations.core import check, contract_gate
 
-        config = self._config()
-        contract = load_contract(self.contract_path) if self.contract_path else \
-            ContractRepository.from_config(config).get(str(self.contract_id))
-        with get_adapter(config.connection(self.connection)) as db:
-            result = run_contract(contract, db, config, batch_id=self.batch_id, where=self.where,
-                                  pipeline=self.pipeline, stage=self.stage if self.pipeline else None)
-        if result.blocks(self.fail_on_warn):
-            raise RuntimeError(result.summary())
+        result = contract_gate(self.config_path, contract_id=self.contract_id, contract_path=self.contract_path,
+                               connection=self.connection, batch_id=self.batch_id, where=self.where,
+                               window=self.window, grace=self.grace, mode=self.mode, pipeline=self.pipeline,
+                               stage=self.stage)
+        check(result, self.fail_on_warn)
         return result.to_dict()
 
 
@@ -78,16 +73,11 @@ class OdcrReconcileOperator(_OdcrBase):
         self.spec_path, self.batch_id = spec_path, batch_id
 
     def execute(self, context: Any = None) -> dict[str, Any]:
-        from odcr.adapters import get_adapter
-        from odcr.reconcile import load_reconciliation, run_reconciliation
+        from odcr.integrations.core import check, reconcile_gate
 
-        config = self._config()
-        recon = load_reconciliation(self.spec_path)
-        with get_adapter(config.connection(recon.source.connection or self.connection)) as s, \
-                get_adapter(config.connection(recon.target.connection or self.connection)) as t:
-            result = run_reconciliation(recon, s, t, config, batch_id=self.batch_id)
-        if not result.passed:
-            raise RuntimeError(result.summary())
+        result = reconcile_gate(self.config_path, spec_path=self.spec_path, batch_id=self.batch_id,
+                                connection=self.connection)
+        check(result)
         return {"run_id": result.run_id, "status": result.status}
 
 

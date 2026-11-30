@@ -24,5 +24,6 @@ recon = OdcrReconcileOperator(task_id="orders_recon", config_path="/opt/airflow/
 load >> gate >> recon >> transform
 ```
 
-The task fails (and downstream tasks do not run) when the contract is broken. Results are also in the meta
+The task fails (and downstream tasks do not run) when the contract is broken; in
+[observe mode](../concepts/stop-or-alert.md) it never fails. `window`, `grace` and `mode` are also available. Results are also in the meta
 tables and notifications go out as configured.

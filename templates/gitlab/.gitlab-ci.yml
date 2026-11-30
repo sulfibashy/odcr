@@ -1,0 +1,28 @@
+# GitLab CI/CD: load -> odcr contract gate -> transform.
+# Set BATCH_ID when running the pipeline; connection secrets as masked CI/CD variables.
+stages: [load, contract, transform]
+
+variables:
+  ODCR_ENV: prod
+
+load:
+  stage: load
+  script: echo "load $BATCH_ID here"
+
+contract_gate:
+  stage: contract
+  image:
+    name: ghcr.io/sulfibashy/odcr:latest
+    entrypoint: [""]
+  script:
+    - odcr lint
+    - odcr run --contract-id orders --batch-id "$BATCH_ID" --where "load_id = '$BATCH_ID'" --json > odcr-result.json
+  after_script:
+    - cat odcr-result.json
+  artifacts:
+    when: always
+    paths: [odcr-result.json]
+
+transform:
+  stage: transform
+  script: echo "runs only when the contract is met"

@@ -1,0 +1,35 @@
+# Kestra flow: load -> odcr contract gate -> transform.
+# Put odcr.yaml, contracts/ and reconciliations/ in the namespace files (or clone the contract repository).
+id: orders_with_contract_gate
+namespace: data.orders
+
+inputs:
+  - id: batch_id
+    type: STRING
+    defaults: "{{ now() | date('yyyy-MM-dd') }}"
+
+tasks:
+  - id: load
+    type: io.kestra.plugin.core.log.Log
+    message: "load the batch {{ inputs.batch_id }} here"
+
+  - id: contract_gate
+    type: io.kestra.plugin.scripts.shell.Commands
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+    containerImage: ghcr.io/sulfibashy/odcr:latest
+    namespaceFiles:
+      enabled: true
+    env:
+      ODCR_ENV: prod
+      PGHOST: "{{ secret('PGHOST') }}"
+      PGUSER: "{{ secret('PGUSER') }}"
+      PGPASSWORD: "{{ secret('PGPASSWORD') }}"
+    commands:
+      - >-
+        odcr run --contract-id orders --batch-id "{{ inputs.batch_id }}"
+        --where "load_id = '{{ inputs.batch_id }}'"
+
+  - id: transform
+    type: io.kestra.plugin.core.log.Log
+    message: "runs only when the contract is met"

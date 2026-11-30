@@ -1,0 +1,36 @@
+// Jenkins declarative pipeline: load -> odcr contract gate -> transform.
+// The project (odcr.yaml, contracts/) is in this repository; credentials come from Jenkins credentials.
+pipeline {
+  agent none
+  parameters {
+    string(name: 'BATCH_ID', defaultValue: '', description: 'load id to check')
+  }
+  stages {
+    stage('Load') {
+      agent any
+      steps { echo "load ${params.BATCH_ID} here" }
+    }
+    stage('Contract gate') {
+      agent {
+        docker {
+          image 'ghcr.io/sulfibashy/odcr:latest'
+          args '--entrypoint='
+        }
+      }
+      environment {
+        ODCR_ENV = 'prod'
+        PGPASSWORD = credentials('pg-password')
+      }
+      steps {
+        sh 'odcr run --contract-id orders --batch-id "$BATCH_ID" --where "load_id = \'$BATCH_ID\'" --json > odcr-result.json'
+      }
+      post {
+        always { archiveArtifacts artifacts: 'odcr-result.json', allowEmptyArchive: true }
+      }
+    }
+    stage('Transform') {
+      agent any
+      steps { echo 'runs only when the contract is met' }
+    }
+  }
+}

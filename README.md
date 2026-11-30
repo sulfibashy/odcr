@@ -80,8 +80,8 @@ odcr watch --contract-id orders -C lake                          # every new fil
 
 27 adapters; `pip install odcr-all` installs every driver. Each has a ready-to-run reference project in
 [`examples/`](examples/) and a [documentation page](https://sulfibashy.github.io/odcr/adapters/).
-**Informatica, Ab Initio, Azure Data Factory, SSIS, Airflow and Databricks Workflows** call odcr after they land
-data — see [Integrations](https://sulfibashy.github.io/odcr/integrations/).
+**Airflow, Dagster, Prefect, Luigi, Kestra, Argo, DolphinScheduler, Jenkins, GitLab, Informatica, Ab Initio,
+Azure Data Factory, SSIS and Databricks Workflows** call odcr after they land data — see [Integrations](https://sulfibashy.github.io/odcr/integrations/).
 
 ## A contract
 

@@ -169,6 +169,16 @@ jobs:
       # Each cloud target runs only when its secret is set; otherwise it is reported as skipped.
       - run: pytest tests/e2e -v -rs
 
+  orchestrators:
+    name: orchestrators (Dagster, Prefect, Luigi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev]" dagster prefect luigi
+      - run: pytest tests/unit/test_orchestrators.py -v -rs
+
   package:
     name: package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

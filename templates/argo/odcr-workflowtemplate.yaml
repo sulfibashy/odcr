@@ -1,0 +1,76 @@
+# Argo Workflows: a reusable odcr gate. Project files (odcr.yaml, contracts/) come from a ConfigMap,
+# credentials from a Secret. Use it from any workflow with templateRef (see the example at the bottom).
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: odcr-contract-gate
+spec:
+  templates:
+    - name: contract-gate
+      inputs:
+        parameters:
+          - name: contract-id
+          - name: batch-id
+          - name: where
+            value: ""
+          - name: extra-args
+            value: ""
+      container:
+        image: ghcr.io/sulfibashy/odcr:latest
+        command: [sh, -c]
+        args:
+          - >-
+            odcr run --contract-id "{{inputs.parameters.contract-id}}"
+            --batch-id "{{inputs.parameters.batch-id}}"
+            ${WHERE:+--where "$WHERE"} {{inputs.parameters.extra-args}}
+        env:
+          - name: WHERE
+            value: "{{inputs.parameters.where}}"
+          - name: ODCR_ENV
+            value: prod
+        envFrom:
+          - secretRef:
+              name: odcr-connections
+        workingDir: /work
+        volumeMounts:
+          - name: project
+            mountPath: /work
+      volumes:
+        - name: project
+          configMap:
+            name: odcr-project
+---
+# Example: a workflow that loads, checks and transforms.
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: orders-
+spec:
+  entrypoint: main
+  arguments:
+    parameters:
+      - name: batch-id
+        value: "2026-11-27"
+  templates:
+    - name: main
+      steps:
+        - - name: load
+            template: load
+        - - name: contract-gate
+            templateRef:
+              name: odcr-contract-gate
+              template: contract-gate
+            arguments:
+              parameters:
+                - name: contract-id
+                  value: orders
+                - name: batch-id
+                  value: "{{workflow.parameters.batch-id}}"
+                - name: where
+                  value: "load_id = '{{workflow.parameters.batch-id}}'"
+        - - name: transform
+            template: transform
+    - name: load
+      container: {image: alpine:3, command: [echo, "load the batch here"]}
+    - name: transform
+      container: {image: alpine:3, command: [echo, "runs only when the contract is met"]}

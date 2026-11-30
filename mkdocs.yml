@@ -78,6 +78,10 @@ nav:
   - Integrations:
       - Overview: integrations/index.md
       - Airflow: integrations/airflow.md
+      - Dagster: integrations/dagster.md
+      - Prefect: integrations/prefect.md
+      - Luigi: integrations/luigi.md
+      - Kestra, Argo, Jenkins, GitLab, ...: integrations/more-schedulers.md
       - Informatica: integrations/informatica.md
       - Ab Initio: integrations/abinitio.md
       - Azure Data Factory: integrations/azure-data-factory.md

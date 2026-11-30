@@ -5,6 +5,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+### Added
+- **Dagster:** contracts as asset checks (`odcr_asset_check`): results next to the asset, broken contracts block
+  downstream assets, warnings and observe mode do not; plus `odcr_contract_op` / `odcr_reconcile_op` for op jobs.
+- **Prefect:** `odcr_contract_gate` and `odcr_reconcile` tasks, with a Markdown artifact per run.
+- **Luigi:** `OdcrContractTask` and `OdcrReconcileTask`, with a JSON marker so passed batches are not re-checked.
+- **Templates** for Kestra, Argo Workflows, Apache DolphinScheduler, Jenkins and GitLab CI (`templates/`), and
+  docs for Flyte, Mage and Windmill.
+- `odcr.integrations.core`: `contract_gate`, `reconcile_gate`, `check`, `markdown`, `metadata` — the gate every
+  integration shares, with the same behaviour as `odcr run` (meta connection, contract repository, policies).
+
+### Changed
+- The Airflow operators use the shared gate: they now follow the meta connection and accept `window`, `grace` and
+  `mode`.
+- The container image's entrypoint passes through commands from schedulers (`/bin/sh -c ...`), so the image
+  works as a step in Kestra, Argo, GitLab, Jenkins and Azure DevOps.
+
 ## [0.3.2] - 2026-11-30
 
 ### Added

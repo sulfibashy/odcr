@@ -41,3 +41,14 @@ def test_connector_packages_are_up_to_date(tmp_path):
             assert (tmp_path / name / f).read_text() == (ROOT / "connectors" / name / f).read_text(), \
                 f"connectors/{name}/{f} is stale: run python scripts/build_connectors.py"
     assert "odcr-postgres" in names and "odcr-all" in names and "odcr-synapse" in names
+
+
+def test_docker_entrypoint_knows_every_command():
+    import argparse
+
+    from odcr.cli import build_parser
+
+    script = (ROOT / "docker-entrypoint.sh").read_text()
+    sub = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    for name in sub.choices:
+        assert f"|{name}|" in script or f"|{name})" in script, f"docker-entrypoint.sh does not route '{name}'"
