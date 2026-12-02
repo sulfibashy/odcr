@@ -121,12 +121,43 @@ def _schema_result(check_id: str, obj: SchemaObject, column: str | None, severit
                        "" if ok else message)
 
 
+def _classification_checks(obj: SchemaObject, live: dict[str, Any], ceiling: str,
+                           levels: tuple[str, ...]) -> list[CheckResult]:
+    """Data shared with an audience: no column above the allowed classification, none unclassified."""
+    from .policy import classification_rank
+
+    top = levels.index(ceiling)
+    out: list[CheckResult] = []
+    for prop in obj.properties:
+        if prop.name.lower() not in live:
+            continue
+        cid, expected = f"{obj.name}.{prop.name}.classification", f"classification at most {ceiling}"
+        rank = classification_rank(prop.classification, levels)
+        if prop.classification is None:
+            out.append(CheckResult(cid, "schema", obj.name, prop.name, "warning", expected, "unclassified", WARNING,
+                                   "column has no classification in the contract"))
+        elif rank is None or rank > top:
+            out.append(CheckResult(cid, "schema", obj.name, prop.name, "error", expected, prop.classification,
+                                   FAILED, "column must not be shared with this audience"))
+        else:
+            out.append(CheckResult(cid, "schema", obj.name, prop.name, "error", expected, prop.classification,
+                                   PASSED, ""))
+    return out
+
+
 def _schema_checks(adapter: Adapter, obj: SchemaObject,
-                   severities: dict[str, str] | None = None) -> tuple[list[CheckResult], set[str]]:
-    """Compare the contract's columns with the live object. Returns results and the missing columns."""
-    from .policy import SCHEMA_CHECKS
+                   severities: dict[str, str] | None = None, *, max_classification: str | None = None,
+                   classification_levels: tuple[str, ...] | None = None) -> tuple[list[CheckResult], set[str]]:
+    """Compare the contract's columns with the live object. Returns results and the missing columns.
+
+    With `max_classification` (data shared with an audience), every column must be classified at or below it, and
+    columns outside the contract are errors: nobody has classified them, so they must not leave the platform.
+    """
+    from .policy import CLASSIFICATION_LEVELS, SCHEMA_CHECKS
 
     sev = {**SCHEMA_CHECKS, **(severities or {})}
+    if max_classification:
+        sev["extra_columns"] = "error"
     live = adapter.columns(obj.physical_name)
     results: list[CheckResult] = []
     if not live:
@@ -151,9 +182,13 @@ def _schema_checks(adapter: Adapter, obj: SchemaObject,
     if extra and obj.properties:
         r = _schema_result(f"{obj.name}.no_extra_columns", obj, None, sev["extra_columns"],
                            "no columns outside the contract", ", ".join(extra), False,
-                           "new columns found; add them to the contract")
+                           "columns outside the contract must not be shared; add and classify them"
+                           if max_classification else "new columns found; add them to the contract")
         if r is not None:
             results.append(r)
+    if max_classification:
+        results += _classification_checks(obj, live, max_classification,
+                                          classification_levels or CLASSIFICATION_LEVELS)
     return results, missing
 
 
@@ -319,7 +354,9 @@ def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *,
                history: Callable[[str], list[int]] | None = None,
                metric_history: Callable[[str, str], list[float]] | None = None,
                window_closes: datetime | None = None, now: datetime | None = None,
-               schema_severities: dict[str, str] | None = None, observe: bool = False) -> ObjectRun:
+               schema_severities: dict[str, str] | None = None, observe: bool = False,
+               max_classification: str | None = None,
+               classification_levels: tuple[str, ...] | None = None) -> ObjectRun:
     """Check one schema object.
 
     `sla`: freshness / retention checks for this object (always on the whole object, not the batch).
@@ -335,7 +372,8 @@ def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *,
     started = utcnow()
     now = now or datetime.now(timezone.utc)
     window_open = window_closes is not None and now < window_closes
-    results, missing = _schema_checks(adapter, obj, schema_severities)
+    results, missing = _schema_checks(adapter, obj, schema_severities, max_classification=max_classification,
+                                      classification_levels=classification_levels)
     table_missing = any(r.check_id == f"{obj.name}.exists" for r in results)
     row_count: int | None = None
     error: str | None = None
@@ -442,7 +480,7 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
                  pipeline: str | None = None, stage: str | None = None, stage_order: int | None = None,
                  send_notifications: bool = True, meta: Adapter | None = None,
                  window: str | tuple[str, datetime, datetime] | None = None, grace: Any = None,
-                 sla: bool = True, mode: str | None = None) -> RunResult:
+                 sla: bool = True, mode: str | None = None, max_classification: str | None = None) -> RunResult:
     """Validate a batch (or a whole table) against the contract and log everything in the meta tables.
 
     `where` limits the checks to one batch or micro-batch (SQL filter, or a JSON filter for MongoDB).
@@ -450,6 +488,8 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
     "event_ts:2026-11-27T10:00/1h"; until the window's end plus `grace` (e.g. "2h") has passed, failed
     completeness checks are warnings, because late data can still arrive.
     `sla=False` skips the freshness / retention checks of slaProperties.
+    `max_classification` (e.g. "internal"): the data is shared with an audience, so every column must be classified
+    at or below it in the contract, and columns outside the contract fail (contract: odcr.maxClassification).
     `mode`: "enforce" or "observe"; by default from the contract and the environment policy (see odcr.policy).
     `meta` is where results are stored; by default the same platform as the data.
     """
@@ -463,7 +503,7 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
 
     from .policy import resolve
 
-    policy = resolve(contract, config, mode)
+    policy = resolve(contract, config, mode, max_classification)
     targets = [contract.object(o) for o in objects] if objects else contract.schema
     win = parse_window(window) if isinstance(window, str) else window
     closes: datetime | None = None
@@ -511,7 +551,9 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
         obj_sla = [x for x in contract.sla if x.object_name == obj.name] if sla else []
         run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, metric_history=metric_history,
                          window_closes=closes,
-                         schema_severities=policy.schema, observe=policy.observe)
+                         schema_severities=policy.schema, observe=policy.observe,
+                         max_classification=policy.max_classification,
+                         classification_levels=policy.classification_levels)
         _log_object(meta, schema, contract, run, batch_id, pipeline, stage)
         if run.status == "fail" and config.on_fail == "quarantine":
             reasons = "; ".join(f"{r.check_id}={r.actual}" for r in run.failed)

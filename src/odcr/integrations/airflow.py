@@ -46,8 +46,10 @@ class OdcrContractOperator(_OdcrBase):
     def __init__(self, *, contract_id: str | None = None, contract_path: str | None = None,
                  batch_id: str | None = None, where: str | None = None, pipeline: str | None = None,
                  stage: str | None = "ingestion", fail_on_warn: bool = False, window: str | None = None,
-                 grace: str | None = None, mode: str | None = None, **kwargs: Any) -> None:
+                 grace: str | None = None, mode: str | None = None, max_classification: str | None = None,
+                 **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.max_classification = max_classification
         self.contract_id, self.contract_path = contract_id, contract_path
         self.batch_id, self.where, self.pipeline, self.stage = batch_id, where, pipeline, stage
         self.fail_on_warn, self.window, self.grace, self.mode = fail_on_warn, window, grace, mode
@@ -58,7 +60,7 @@ class OdcrContractOperator(_OdcrBase):
         result = contract_gate(self.config_path, contract_id=self.contract_id, contract_path=self.contract_path,
                                connection=self.connection, batch_id=self.batch_id, where=self.where,
                                window=self.window, grace=self.grace, mode=self.mode, pipeline=self.pipeline,
-                               stage=self.stage)
+                               stage=self.stage, max_classification=self.max_classification)
         check(result, self.fail_on_warn)
         return result.to_dict()
 

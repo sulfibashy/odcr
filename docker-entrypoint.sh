@@ -8,7 +8,7 @@ if [ "$#" -eq 0 ]; then
 fi
 case "$1" in
   odcr) shift; exec odcr "$@" ;;
-  -*|init|destroy|secret|adapters|doctor|seed|generate|lint|contracts|meta-init|run|watch|reconcile|checkpoint|trace|history)
+  -*|init|destroy|secret|adapters|doctor|seed|generate|lint|contracts|meta-init|run|watch|reconcile|checkpoint|trace|history|diff)
     exec odcr "$@" ;;
 esac
 if command -v "$1" >/dev/null 2>&1; then

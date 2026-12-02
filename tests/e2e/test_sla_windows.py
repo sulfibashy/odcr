@@ -128,6 +128,42 @@ def test_null_rate_against_previous_runs(db, config):
         drop(db, name)
 
 
+def test_shared_data_stays_within_its_classification(db, config):
+    """An export or data product for an audience: no column above the ceiling, no unclassified extra columns."""
+    name = object_name(db)
+    phys = load(db, name, samples.GOOD)
+    try:
+        doc = contract_doc(db, phys)
+        doc["id"] = f"share_{uuid.uuid4().hex[:8]}"
+        doc["schema"][0]["quality"] = []
+        for prop in doc["schema"][0]["properties"]:
+            prop.pop("quality", None)
+            prop["classification"] = "confidential" if prop["name"] == "customer_id" else "internal"
+        contract = parse_contract(doc)
+
+        def run(ceiling):
+            res = run_contract(contract, db, config, where=where(db, "batch-001"), send_notifications=False,
+                               max_classification=ceiling, sla=False)
+            return res, _results(res)
+
+        res, results = run("internal")
+        assert results["orders.customer_id.classification"].status == "failed", results
+        assert results["orders.order_id.classification"].status == "passed"
+        assert res.status == "fail"
+        res, results = run("confidential")
+        assert results["orders.customer_id.classification"].status == "passed"
+        assert res.status in ("pass", "warn"), res.summary()
+
+        doc["schema"][0]["properties"] = [p for p in doc["schema"][0]["properties"] if p["name"] != "status"]
+        res = run_contract(parse_contract(doc), db, config, where=where(db, "batch-001"), send_notifications=False,
+                           max_classification="confidential", sla=False)
+        extra = _results(res)["orders.no_extra_columns"]
+        if db.dialect not in ("mongodb", "cosmosdb"):  # documents: fields outside the contract are not listed
+            assert extra.status == "failed" and "status" in str(extra.actual), extra
+    finally:
+        drop(db, name)
+
+
 def test_generate_a_contract_from_live_data(db, config):
     name = object_name(db)
     phys = load(db, name, samples.GOOD)

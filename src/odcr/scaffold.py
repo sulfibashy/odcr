@@ -350,11 +350,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0                 # odcr diff compares with the target branch
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install odcr pytest
       - run: odcr lint contracts
+      # breaking changes for consumers need a new major version
+      - if: github.event_name == 'pull_request'
+        run: odcr diff contracts --base origin/${{ github.base_ref }}
       - run: pytest -q
 """
 
@@ -367,8 +372,13 @@ steps:
   - task: UsePythonVersion@0
     inputs:
       versionSpec: "3.12"
+  - checkout: self
+    fetchDepth: 0                      # odcr diff compares with the target branch
   - script: pip install odcr pytest
   - script: odcr lint contracts
+  # breaking changes for consumers need a new major version
+  - script: odcr diff contracts --base origin/$(System.PullRequest.TargetBranchName)
+    condition: eq(variables['Build.Reason'], 'PullRequest')
   - script: pytest -q
 """
 

@@ -44,6 +44,7 @@ nav:
       - When data lands: concepts/when-data-lands.md
       - Freshness, late data and completeness: concepts/freshness-and-completeness.md
       - Reconciliation: concepts/reconciliation.md
+      - Sharing data and exports: concepts/sharing-data.md
       - Observability: concepts/observability.md
       - Notifications: concepts/notifications.md
   - Adapters:

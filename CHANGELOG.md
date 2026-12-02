@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
+### Added
+- Sharing data products and exports: a classification ceiling (`odcr.maxClassification`,
+  `odcr run --max-classification`, `max_classification=` in the integrations). Columns classified above it, and
+  columns outside the contract, fail the run; unclassified columns warn. `classification_levels` in odcr.yaml
+  sets your organisation's ladder.
+- `odcr diff`: breaking changes between two versions of a contract (removed columns, changed types, dropped
+  guarantees, new allowed values, looser SLAs, more sensitive classifications) fail without a new major version.
+  `--base REF` compares files or folders with a Git ref; scaffolded CI runs it on pull requests.
+
 ## [0.4.1] - 2026-12-02
 
 ### Added

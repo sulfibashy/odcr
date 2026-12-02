@@ -71,6 +71,7 @@ class Config:
     environment: str | None = None  # selects one of `policies`, e.g. dev | test | prod
     policies: dict[str, dict[str, Any]] = field(default_factory=dict)
     schema_checks: dict[str, str] = field(default_factory=dict)  # default severities of schema checks
+    classification_levels: tuple[str, ...] = ()  # data classification ladder, least sensitive first
 
     def connection(self, name: str) -> dict[str, Any]:
         if name not in self.connections:
@@ -103,7 +104,7 @@ def parse_config(doc: dict[str, Any] | None, base_dir: Path | None = None) -> Co
         contracts = {"path": contracts}
     if meta.get("connection") and meta["connection"] not in conns:
         raise ConfigError(f"meta.connection '{meta['connection']}' is not a defined connection")
-    from .policy import PolicyError, environment_policy, schema_settings
+    from .policy import PolicyError, classification_levels, environment_policy, schema_settings
 
     raw_policies = doc.get("policies") or {}
     if not isinstance(raw_policies, dict):
@@ -111,6 +112,7 @@ def parse_config(doc: dict[str, Any] | None, base_dir: Path | None = None) -> Co
     try:
         policies = {str(k): environment_policy(v, f"policies.{k}") for k, v in raw_policies.items()}
         schema_checks = schema_settings(doc.get("schema_checks"), "schema_checks")
+        levels = classification_levels(doc.get("classification_levels"))
     except PolicyError as exc:
         raise ConfigError(str(exc)) from exc
     environment = doc.get("environment")
@@ -129,6 +131,7 @@ def parse_config(doc: dict[str, Any] | None, base_dir: Path | None = None) -> Co
         environment=environment,
         policies=policies,
         schema_checks=schema_checks,
+        classification_levels=levels,
     )
 
 

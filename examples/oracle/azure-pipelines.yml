@@ -7,6 +7,11 @@ steps:
   - task: UsePythonVersion@0
     inputs:
       versionSpec: "3.12"
+  - checkout: self
+    fetchDepth: 0                      # odcr diff compares with the target branch
   - script: pip install odcr pytest
   - script: odcr lint contracts
+  # breaking changes for consumers need a new major version
+  - script: odcr diff contracts --base origin/$(System.PullRequest.TargetBranchName)
+    condition: eq(variables['Build.Reason'], 'PullRequest')
   - script: pytest -q

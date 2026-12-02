@@ -73,6 +73,7 @@ class Property:
     unique: bool = False
     primary_key: bool = False
     quality: list[QualityRule] = field(default_factory=list)
+    classification: str | None = None  # ODCS classification, e.g. public | internal | confidential | restricted
 
 
 @dataclass
@@ -355,6 +356,8 @@ def parse_contract(doc: Any, path: str | None = None, text: str | None = None) -
                     unique=bool(p.get("unique", False)),
                     primary_key=bool(p.get("primaryKey", False)),
                     quality=_parse_quality(p.get("quality"), pw, problems),
+                    classification=(str(p["classification"]).strip().lower()
+                                    if p.get("classification") not in (None, "") else None),
                 )
             )
         objects.append(
@@ -369,9 +372,22 @@ def parse_contract(doc: Any, path: str | None = None, text: str | None = None) -
     from .policy import PolicyError, contract_settings
 
     try:
-        contract_settings(doc)
+        settings = contract_settings(doc)
     except PolicyError as exc:
         problems.append(str(exc))
+        settings = {}
+    ceiling = settings.get("max_classification")
+    if ceiling:
+        # a contract for shared data must not itself list columns above its ceiling (default ladder)
+        from .policy import CLASSIFICATION_LEVELS, classification_rank
+
+        top = classification_rank(ceiling, CLASSIFICATION_LEVELS)
+        for obj in objects:
+            for prop in obj.properties:
+                rank = classification_rank(prop.classification, CLASSIFICATION_LEVELS)
+                if top is not None and rank is not None and rank > top:
+                    problems.append(f"{obj.name}.{prop.name}: classification '{prop.classification}' is above "
+                                    f"odcr.maxClassification '{ceiling}'; leave the column out of shared data")
     if problems:
         raise ContractError(f"Invalid contract {path or ''}".strip(), problems)
 

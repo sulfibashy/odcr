@@ -51,7 +51,7 @@ def contract_gate(config: Config | str | Path | None = None, *, contract_id: str
                   where: str | None = None, objects: list[str] | None = None, window: str | None = None,
                   grace: str | None = None, mode: str | None = None, pipeline: str | None = None,
                   stage: str | None = "ingestion", contracts: str | None = None, contracts_ref: str | None = None,
-                  send_notifications: bool = True) -> RunResult:
+                  send_notifications: bool = True, max_classification: str | None = None) -> RunResult:
     """Check a batch (or a window, or the whole object) against its contract, exactly like `odcr run`.
 
     `config` is an odcr.yaml path or a Config; contracts come from its repository (`contracts` / `contracts_ref`
@@ -66,7 +66,8 @@ def contract_gate(config: Config | str | Path | None = None, *, contract_id: str
             meta = stack.enter_context(get_adapter(cfg.connection(cfg.meta_connection)))
         return run_contract(contract, data, cfg, batch_id=batch_id, where=where, objects=objects,
                             pipeline=pipeline, stage=stage if pipeline else None, meta=meta,
-                            send_notifications=send_notifications, window=window, grace=grace, mode=mode)
+                            send_notifications=send_notifications, window=window, grace=grace, mode=mode,
+                            max_classification=max_classification)
 
 
 def reconcile_gate(config: Config | str | Path | None = None, *, spec_path: str, batch_id: str | None = None,

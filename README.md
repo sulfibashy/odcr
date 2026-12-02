@@ -32,6 +32,7 @@ For every batch, micro-batch or file, odcr:
 | **Logs** | every run, check and alert in meta tables created **on the platform itself** |
 | **Reconciles** | source against target per batch — even Oracle → Snowflake or ADLS files → Databricks |
 | **Traces** | each batch from source to consumption, flagging the stage where rows were lost |
+| **Guards shared data** | data products and exports: nothing above a classification ceiling leaves the platform, and `odcr diff` stops breaking contract changes in CI |
 
 ## Quickstart
 

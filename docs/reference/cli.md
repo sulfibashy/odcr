@@ -10,6 +10,7 @@
 | [`odcr seed`](#odcr-seed) | load the sample orders data into a connection |
 | [`odcr generate`](#odcr-generate) | write a first contract for an existing table, collection, file or topic |
 | [`odcr lint`](#odcr-lint) | validate contract files or folders (default: the contract repository) |
+| [`odcr diff`](#odcr-diff) | breaking changes between two versions of a contract (for CI) |
 | [`odcr contracts`](#odcr-contracts) | list the contracts in the contract repository |
 | [`odcr meta-init`](#odcr-meta-init) | create the meta schema and tables |
 | [`odcr run`](#odcr-run) | check a table, file or batch against its contract |
@@ -188,6 +189,23 @@ options:
   --datacontract-cli    also run `datacontract lint` if installed
 ```
 
+## odcr diff
+
+breaking changes between two versions of a contract (for CI)
+
+```text
+usage: odcr diff [-h] [--base REF] [--config CONFIG] [--json] [paths ...]
+
+positional arguments:
+  paths                OLD NEW, or contract files / folders with --base
+
+options:
+  -h, --help           show this help message and exit
+  --base REF           compare with the same files at this Git ref, e.g. origin/main
+  --config, -c CONFIG
+  --json
+```
+
 ## odcr contracts
 
 list the contracts in the contract repository
@@ -231,7 +249,8 @@ usage: odcr run [-h] [--contract-id CONTRACT_ID] [--for-object FOR_OBJECT] [--co
                 [--contracts-ref CONTRACTS_REF] [--config CONFIG] [--connection CONNECTION]
                 [--json] [--batch-id BATCH_ID] [--where WHERE] [--object OBJECT]
                 [--pipeline PIPELINE] [--stage STAGE] [--window WINDOW] [--grace GRACE] [--no-sla]
-                [--mode {enforce,observe}] [--fail-on-warn] [--no-notify]
+                [--mode {enforce,observe}] [--max-classification LEVEL] [--fail-on-warn]
+                [--no-notify]
                 [contract]
 
 positional arguments:
@@ -265,6 +284,9 @@ options:
   --mode {enforce,observe}
                         observe: report and alert, never stop the pipeline (default: from the
                         contract and the environment policy)
+  --max-classification LEVEL
+                        the data is shared with an audience: fail on columns classified above
+                        LEVEL, e.g. internal (default: the contract's odcr.maxClassification)
   --fail-on-warn        exit 1 on warnings too
   --no-notify
 ```

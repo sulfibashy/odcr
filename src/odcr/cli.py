@@ -220,6 +220,55 @@ def cmd_seed(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    """Breaking changes between two contract versions: two files, or files / folders against a Git ref."""
+    from .diff import diff_contracts, doc_at_ref, load_doc
+
+    levels = None
+    if args.config or Path("odcr.yaml").is_file():
+        try:
+            levels = load_config(args.config).classification_levels or None
+        except ConfigError:
+            levels = None
+    pairs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+    if args.base:
+        files: list[Path] = []
+        for item in args.paths or ["."]:
+            path = Path(item)
+            if path.is_dir():
+                files += sorted(f for f in path.rglob("*.y*ml") if f.suffix in (".yaml", ".yml"))
+            else:
+                files.append(path)
+        for f in files:
+            new = load_doc(f)
+            if new.get("kind") != "DataContract":
+                continue
+            old = doc_at_ref(f, args.base)
+            if old is None:
+                print(f"{f}: new contract, nothing to compare")
+                continue
+            pairs.append((str(f), old, new))
+    else:
+        if len(args.paths) != 2:
+            print("error: give OLD and NEW contract files, or files / folders with --base REF", file=sys.stderr)
+            return EXIT_USAGE
+        pairs.append((args.paths[1], load_doc(args.paths[0]), load_doc(args.paths[1])))
+    failed = False
+    reports = []
+    for name, old, new in pairs:
+        result = diff_contracts(old, new, levels)
+        failed = failed or not result.ok
+        if args.json:
+            reports.append({"file": name, "old_version": result.old_version, "new_version": result.new_version,
+                            "changes": [c.__dict__ for c in result.changes], "problems": result.problems,
+                            "ok": result.ok})
+        else:
+            print(f"{name}\n{result.summary()}")
+    if args.json:
+        _print(reports, True)
+    return EXIT_FAIL if failed else EXIT_OK
+
+
 def cmd_lint(args: argparse.Namespace) -> int:
     paths = list(args.paths)
     if paths and len(paths) == 1 and is_git_source(paths[0]):
@@ -287,7 +336,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         result = run_contract(contract, data, config, batch_id=args.batch_id, where=args.where,
                               objects=args.object or None, pipeline=args.pipeline, stage=args.stage,
                               send_notifications=not args.no_notify, meta=meta, window=args.window,
-                              grace=args.grace, sla=not args.no_sla, mode=args.mode)
+                              grace=args.grace, sla=not args.no_sla, mode=args.mode,
+                              max_classification=args.max_classification)
     _print(result.to_dict() if args.json else result.summary(), args.json)
     return EXIT_FAIL if result.blocks(args.fail_on_warn) else EXIT_OK
 
@@ -504,6 +554,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--datacontract-cli", action="store_true", help="also run `datacontract lint` if installed")
     sp.set_defaults(func=cmd_lint)
 
+    sp = sub.add_parser("diff", help="breaking changes between two versions of a contract (for CI)")
+    sp.add_argument("paths", nargs="*", help="OLD NEW, or contract files / folders with --base")
+    sp.add_argument("--base", metavar="REF", help="compare with the same files at this Git ref, e.g. origin/main")
+    sp.add_argument("--config", "-c")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_diff)
+
     sp = sub.add_parser("contracts", help="list the contracts in the contract repository")
     common(sp, connection=False)
     repo_args(sp)
@@ -529,6 +586,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mode", choices=["enforce", "observe"],
                     help="observe: report and alert, never stop the pipeline (default: from the contract and the "
                          "environment policy)")
+    sp.add_argument("--max-classification", metavar="LEVEL",
+                    help="the data is shared with an audience: fail on columns classified above LEVEL, e.g. internal "
+                         "(default: the contract's odcr.maxClassification)")
     sp.add_argument("--fail-on-warn", action="store_true", help="exit 1 on warnings too")
     sp.add_argument("--no-notify", action="store_true")
     sp.set_defaults(func=cmd_run)

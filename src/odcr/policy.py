@@ -23,6 +23,8 @@ SCHEMA_CHECKS = {"missing_columns": "error", "type_mismatch": "error", "extra_co
 CONTRACT_KEYS = {"odcr.missingColumns": "missing_columns", "odcr.typeMismatch": "type_mismatch",
                  "odcr.extraColumns": "extra_columns"}
 OBSERVE_STATUSES = ("draft", "proposed")
+# Data classification, least to most sensitive (odcr.yaml `classification_levels` replaces it).
+CLASSIFICATION_LEVELS = ("public", "internal", "confidential", "restricted")
 
 
 class PolicyError(ValueError):
@@ -35,6 +37,9 @@ class Policy:
     fail_on_warn: bool = False
     schema: dict[str, str] = field(default_factory=lambda: dict(SCHEMA_CHECKS))
     reason: str = "default"
+    # the most sensitive classification this run may contain (data shared with an audience); None = no check
+    max_classification: str | None = None
+    classification_levels: tuple[str, ...] = CLASSIFICATION_LEVELS
 
     @property
     def observe(self) -> bool:
@@ -85,15 +90,34 @@ def contract_settings(raw: dict[str, Any]) -> dict[str, str]:
         key, value = str(item["property"]), item.get("value")
         if key == "odcr.mode":
             out["mode"] = _check(value, MODES, "customProperties odcr.mode")
+        elif key == "odcr.maxClassification":
+            out["max_classification"] = str(value).strip().lower()
         elif key in CONTRACT_KEYS:
             out[CONTRACT_KEYS[key]] = _check(value, SEVERITIES, f"customProperties {key}")
         else:
-            known = ", ".join(["odcr.mode", *CONTRACT_KEYS])
+            known = ", ".join(["odcr.mode", "odcr.maxClassification", *CONTRACT_KEYS])
             raise PolicyError(f"customProperties: unknown property '{key}' (odcr understands {known})")
     return out
 
 
-def resolve(contract: Any, config: Any, mode: str | None = None) -> Policy:
+def classification_levels(doc: Any, where: str = "classification_levels") -> tuple[str, ...]:
+    if doc in (None, "", []):
+        return CLASSIFICATION_LEVELS
+    if not isinstance(doc, list) or not all(isinstance(x, str) and x.strip() for x in doc):
+        raise PolicyError(f"{where} must be a list of names, least sensitive first")
+    return tuple(x.strip().lower() for x in doc)
+
+
+def classification_rank(value: str | None, levels: tuple[str, ...]) -> int | None:
+    """Position of a classification on the ladder; None when it is not on it."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    return levels.index(text) if text in levels else None
+
+
+def resolve(contract: Any, config: Any, mode: str | None = None,
+            max_classification: str | None = None) -> Policy:
     """The policy for one run of one contract."""
     env_name = getattr(config, "environment", None)
     env = (getattr(config, "policies", None) or {}).get(env_name, {}) if env_name else {}
@@ -115,4 +139,10 @@ def resolve(contract: Any, config: Any, mode: str | None = None) -> Policy:
         chosen, reason = env["mode"], f"environment {env_name}"
     else:
         chosen, reason = "enforce", "default"
-    return Policy(chosen, bool(env.get("fail_on_warn", False)), schema, reason)
+    levels = tuple(getattr(config, "classification_levels", None) or CLASSIFICATION_LEVELS)
+    ceiling = max_classification or settings.get("max_classification")
+    if ceiling is not None:
+        ceiling = str(ceiling).strip().lower()
+        if ceiling not in levels:
+            raise PolicyError(f"max classification '{ceiling}' is not one of {', '.join(levels)}")
+    return Policy(chosen, bool(env.get("fail_on_warn", False)), schema, reason, ceiling, levels)

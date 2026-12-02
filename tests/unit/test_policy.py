@@ -89,3 +89,33 @@ def test_invalid_config(doc):
 def test_blocks(status, mode, fail_on_warn, cli, blocks):
     r = RunResult("c", "1", None, status, mode=mode, fail_on_warn=fail_on_warn)
     assert r.blocks(cli) is blocks
+
+
+def test_max_classification_from_contract_and_command_line():
+    from odcr.config import parse_config
+    from odcr.contract import parse_contract
+    from odcr.policy import PolicyError, resolve
+
+    doc = {"apiVersion": "v3.2.0", "kind": "DataContract", "id": "share", "version": "1.0.0",
+           "customProperties": [{"property": "odcr.maxClassification", "value": "internal"}],
+           "schema": [{"name": "t", "properties": [{"name": "a", "classification": "public"}]}]}
+    contract = parse_contract(doc)
+    cfg = parse_config({"connections": {"main": {"type": "duckdb"}}})
+    assert resolve(contract, cfg).max_classification == "internal"
+    assert resolve(contract, cfg, max_classification="public").max_classification == "public"
+    with pytest.raises(PolicyError):
+        resolve(contract, cfg, max_classification="secret")
+    custom = parse_config({"connections": {"main": {"type": "duckdb"}},
+                           "classification_levels": ["open", "internal", "confidential", "strictly confidential"]})
+    assert resolve(contract, custom).classification_levels[0] == "open"
+
+
+def test_contract_for_shared_data_cannot_list_restricted_columns():
+    from odcr.contract import ContractError, parse_contract
+
+    doc = {"apiVersion": "v3.2.0", "kind": "DataContract", "id": "share", "version": "1.0.0",
+           "customProperties": [{"property": "odcr.maxClassification", "value": "internal"}],
+           "schema": [{"name": "t", "properties": [{"name": "ssn", "classification": "restricted"}]}]}
+    with pytest.raises(ContractError) as err:
+        parse_contract(doc)
+    assert "above odcr.maxClassification" in str(err.value.problems)
