@@ -39,6 +39,7 @@ nav:
   - Concepts:
       - Contract repository: concepts/contract-repository.md
       - What odcr checks: concepts/contracts.md
+      - odcr and dbt tests: concepts/odcr-and-dbt.md
       - Stop or alert: concepts/stop-or-alert.md
       - Where and when odcr runs: concepts/deployment-scenarios.md
       - When data lands: concepts/when-data-lands.md

@@ -157,6 +157,8 @@ with DAG("orders_daily", start_date=datetime(2026, 12, 1), schedule="@daily", ca
 
 - **Scope to the batch** with `where`: full-table checks get slow and let a bad batch hide inside a good table.
 - **Land, gate, publish** (write-audit-publish): a failed gate then leaves nothing to roll back.
+- **Keep your dbt tests**: they check the logic of your models; the gate checks what the source delivered.
+  See [odcr and dbt tests](../concepts/odcr-and-dbt.md).
 - **Late data**: `window="order_date:{{ ds }}"` with `grace="2h"` keeps a short day a warning until late data has had
   time to arrive.
 

@@ -623,6 +623,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../concepts/odcr-and-dbt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    odcr and dbt tests
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/stop-or-alert/" class="md-nav__link">
         
   
@@ -2836,6 +2864,8 @@ See <a href="../../adapters/sqlserver/">SQL Server</a>.</p>
 <ul>
 <li><strong>Scope to the batch</strong> with <code>where</code>: full-table checks get slow and let a bad batch hide inside a good table.</li>
 <li><strong>Land, gate, publish</strong> (write-audit-publish): a failed gate then leaves nothing to roll back.</li>
+<li><strong>Keep your dbt tests</strong>: they check the logic of your models; the gate checks what the source delivered.
+  See <a href="../../concepts/odcr-and-dbt/">odcr and dbt tests</a>.</li>
 <li><strong>Late data</strong>: <code>window="order_date:{{ ds }}"</code> with <code>grace="2h"</code> keeps a short day a warning until late data has had
   time to arrive.</li>
 </ul>

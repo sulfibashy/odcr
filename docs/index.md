@@ -28,6 +28,8 @@ cd my_contracts && odcr doctor && odcr run --contract-id orders
 - **[Adapters](adapters/index.md)** — 27 platforms: on-premise, Hadoop, Azure, AWS, GCP, Snowflake, streams, documents and files
 - **[When data lands](concepts/when-data-lands.md)** — batch, streaming, CDC and file arrival
 - **[Integrations](integrations/index.md)** — Airflow, Informatica, Ab Initio, ADF, Databricks, SSIS
+- **[odcr and dbt tests](concepts/odcr-and-dbt.md)** — dbt tests check your models; odcr checks the edges, on any system
+- **[Layers and data products](concepts/layers-and-data-products.md)** — contracts for bronze, silver, gold and consumers
 - **[Security](security.md)** — TLS, certificates, secrets and least privilege
 
 </div>

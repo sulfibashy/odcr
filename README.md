@@ -34,6 +34,16 @@ For every batch, micro-batch or file, odcr:
 | **Traces** | each batch from source to consumption, flagging the stage where rows were lost |
 | **Guards shared data** | data products and exports: nothing above a classification ceiling leaves the platform, and `odcr diff` stops breaking contract changes in CI |
 
+### odcr and dbt tests
+
+dbt tests check your transformations inside one warehouse; odcr checks the **edges**, where data enters and
+leaves the platform: files before they are loaded, topics, batches from any pipeline (SSIS, Informatica, ADF,
+Airflow), rows lost between systems, and data products before they are published. The contract is an open ODCS
+file the producer and the consumer can both read. Use both:
+`load >> odcr gate >> dbt build >> odcr product gate >> publish`.
+[Side by side, with scenarios](https://sulfibashy.github.io/odcr/concepts/odcr-and-dbt/) ·
+[Contracts across layers](https://sulfibashy.github.io/odcr/concepts/layers-and-data-products/)
+
 ## Quickstart
 
 Already have tables? `odcr generate sales.orders -C main` writes a first contract from the live schema and data.

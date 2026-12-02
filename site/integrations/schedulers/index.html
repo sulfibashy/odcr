@@ -623,6 +623,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../concepts/odcr-and-dbt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    odcr and dbt tests
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../concepts/stop-or-alert/" class="md-nav__link">
         
   
@@ -2532,7 +2560,7 @@ powershell<span class="w"> </span>-File<span class="w"> </span>jobs<span class="
 </code></pre></div>
 <p><strong>SSIS:</strong> Execute Process Task → <code>powershell.exe -File C:\odcr\project\jobs\ingestion_gate.ps1 -BatchId ?</code>, with
 <em>FailTaskIfReturnCodeIsNotSuccessValue</em> on.</p>
-<p><strong>dbt:</strong> run odcr on sources before <code>dbt build</code>, or on models after it:</p>
+<p><strong>dbt:</strong> run odcr on sources before <code>dbt build</code>, or on models after it (what goes where: <a href="../../concepts/odcr-and-dbt/">odcr and dbt tests</a>):</p>
 <div class="highlight"><pre><span></span><code>odcr<span class="w"> </span>run<span class="w"> </span>--contract-id<span class="w"> </span>orders<span class="w"> </span>--batch-id<span class="w"> </span><span class="s2">"</span><span class="nv">$LOAD_ID</span><span class="s2">"</span><span class="w"> </span>--where<span class="w"> </span><span class="s2">"load_id = '</span><span class="nv">$LOAD_ID</span><span class="s2">'"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>dbt<span class="w"> </span>build
 </code></pre></div>
 
