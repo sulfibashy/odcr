@@ -50,7 +50,8 @@ flowchart LR
 4. **Pass** (exit 0): the pipeline continues to transformation. **Fail** (exit 1): the batch is quarantined, the
    source team and the platform team are notified, and the pipeline stops before bad data spreads.
 5. Every run, rule result, alert, reconciliation and stage checkpoint is stored in the **meta tables**.
-6. Optionally, the same gate runs on what you publish (gold tables, data products), and `odcr reconcile` /
+6. Optionally, the same gate runs on what you publish (gold tables, data products; see
+   [Layers and data products](concepts/layers-and-data-products.md)), and `odcr reconcile` /
    `odcr trace` confirm nothing was lost between stages.
 
 ## What happens inside `odcr run`

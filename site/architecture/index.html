@@ -854,6 +854,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../concepts/layers-and-data-products/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Layers: bronze, silver, gold, data products
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../concepts/sharing-data/" class="md-nav__link">
         
   
@@ -2653,7 +2681,8 @@ server to operate and no central database to install: results are written to met
 <li><strong>Pass</strong> (exit 0): the pipeline continues to transformation. <strong>Fail</strong> (exit 1): the batch is quarantined, the
    source team and the platform team are notified, and the pipeline stops before bad data spreads.</li>
 <li>Every run, rule result, alert, reconciliation and stage checkpoint is stored in the <strong>meta tables</strong>.</li>
-<li>Optionally, the same gate runs on what you publish (gold tables, data products), and <code>odcr reconcile</code> /
+<li>Optionally, the same gate runs on what you publish (gold tables, data products; see
+   <a href="../concepts/layers-and-data-products/">Layers and data products</a>), and <code>odcr reconcile</code> /
    <code>odcr trace</code> confirm nothing was lost between stages.</li>
 </ol>
 <h2 id="what-happens-inside-odcr-run">What happens inside <code>odcr run</code></h2>
