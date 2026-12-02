@@ -16,7 +16,7 @@
         <link rel="prev" href="../">
       
       
-        <link rel="next" href="../dagster/">
+        <link rel="next" href="../../guides/airflow-every-source/">
       
       
         
@@ -1817,6 +1817,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guides/airflow-every-source/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Airflow: every source, step by step
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../dagster/" class="md-nav__link">
         
   
@@ -2448,6 +2476,12 @@
 
 
 <h1 id="apache-airflow">Apache Airflow</h1>
+<pre class="mermaid"><code>flowchart LR
+  L[load] --&gt; G{{"contract gate&lt;br/&gt;OdcrContractOperator"}}
+  G -- pass --&gt; R["reconcile&lt;br/&gt;OdcrReconcileOperator"] --&gt; T[transform]
+  G -- fail --&gt; X["task fails, downstream skipped,&lt;br/&gt;owners alerted"]</code></pre>
+<p>A step-by-step guide for putting every source behind a contract, with SQL Server and Windows authentication, is in
+<a href="../../guides/airflow-every-source/">Every source, step by step</a>.</p>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>odcr-snowflake<span class="w">          </span><span class="c1"># in the Airflow image / environment</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">odcr.integrations.airflow</span><span class="w"> </span><span class="kn">import</span> <span class="n">OdcrCheckpointOperator</span><span class="p">,</span> <span class="n">OdcrContractOperator</span><span class="p">,</span> <span class="n">OdcrReconcileOperator</span>
@@ -2469,7 +2503,7 @@
 <span class="n">load</span> <span class="o">&gt;&gt;</span> <span class="n">gate</span> <span class="o">&gt;&gt;</span> <span class="n">recon</span> <span class="o">&gt;&gt;</span> <span class="n">transform</span>
 </code></pre></div>
 <p>The task fails (and downstream tasks do not run) when the contract is broken; in
-<a href="../../concepts/stop-or-alert/">observe mode</a> it never fails. <code>window</code>, <code>grace</code> and <code>mode</code> are also available. Results are also in the meta
+<a href="../../concepts/stop-or-alert/">observe mode</a> it never fails. <code>window</code>, <code>grace</code>, <code>mode</code> and <code>max_classification</code> (for <a href="../../concepts/sharing-data/">shared data</a>) are also available. Results are also in the meta
 tables and notifications go out as configured.</p>
 
 

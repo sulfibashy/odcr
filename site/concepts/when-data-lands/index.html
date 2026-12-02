@@ -773,6 +773,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#cdc-event-hubs-and-kafka" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CDC, Event Hubs and Kafka
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CDC, Event Hubs and Kafka">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-cdc-into-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. CDC into a table
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-kafka-or-event-hubs-read-directly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Kafka or Event Hubs, read directly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-a-stream-into-a-table-spark-structured-streaming-databricks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. A stream into a table (Spark Structured Streaming, Databricks)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-odcr-does-not-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What odcr does not do
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1887,6 +1948,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../guides/airflow-every-source/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Airflow: every source, step by step
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../integrations/dagster/" class="md-nav__link">
         
   
@@ -2538,6 +2627,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#cdc-event-hubs-and-kafka" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CDC, Event Hubs and Kafka
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CDC, Event Hubs and Kafka">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1-cdc-into-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. CDC into a table
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-kafka-or-event-hubs-read-directly" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Kafka or Event Hubs, read directly
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-a-stream-into-a-table-spark-structured-streaming-databricks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. A stream into a table (Spark Structured Streaming, Databricks)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-odcr-does-not-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What odcr does not do
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2626,6 +2776,96 @@ trigger start a Function / Lambda / job that runs <code>odcr run --for-object &l
 
 <span class="n">stream</span><span class="o">.</span><span class="n">writeStream</span><span class="o">.</span><span class="n">foreachBatch</span><span class="p">(</span><span class="n">check</span><span class="p">)</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
 </code></pre></div>
+<h2 id="cdc-event-hubs-and-kafka">CDC, Event Hubs and Kafka</h2>
+<p>The batch flow stays the same; two things change when data never stops arriving:</p>
+<ul>
+<li><strong>the load unit</strong> becomes a time window or a micro-batch instead of a file or a load;</li>
+<li><strong>"stop"</strong> no longer means stopping the source. A stream keeps flowing, so a failed check stops the data from
+  being <strong>published</strong> to downstream tables, and the owners are alerted.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Load unit</th>
+<th>What a failed check does</th>
+<th>Latency</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CDC into a staging / bronze table</td>
+<td>a commit-time window or the CDC bookmark</td>
+<td>the window is not merged into silver</td>
+<td>minutes</td>
+</tr>
+<tr>
+<td>Kafka / Event Hubs, read directly</td>
+<td>everything since odcr's last committed offset</td>
+<td>alerts (producers and consumers keep running)</td>
+<td>minutes</td>
+</tr>
+<tr>
+<td>Stream into a table (Spark, Databricks)</td>
+<td>the micro-batch (<code>epoch_id</code>)</td>
+<td>the batch is not published downstream</td>
+<td>seconds to minutes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1-cdc-into-a-table">1. CDC into a table</h3>
+<pre class="mermaid"><code>flowchart LR
+  SRC[(Source DB)] --&gt; CDC["IBM CDC / Debezium /&lt;br/&gt;ADF / GoldenGate"] --&gt; B[("bronze / staging&lt;br/&gt;change records")]
+  B --&gt; G{{"contract gate&lt;br/&gt;every 15 min,&lt;br/&gt;--window commit_ts:..."}}
+  G -- pass --&gt; M["merge into silver"] --&gt; S[(silver)]
+  G -- fail --&gt; A["window stays in bronze&lt;br/&gt;owners alerted"]
+  SRC -. "reconcile per day" .- S</code></pre>
+<div class="highlight"><pre><span></span><code>odcr<span class="w"> </span>run<span class="w"> </span>--contract-id<span class="w"> </span>orders_cdc<span class="w"> </span>--window<span class="w"> </span><span class="s2">"commit_ts:2026-12-02T10:00/15m"</span><span class="w"> </span>--grace<span class="w"> </span>5m<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--where<span class="w"> </span><span class="s2">"op &lt;&gt; 'D'"</span>
+</code></pre></div>
+<p>Change records are not plain rows, so write the contract for them:</p>
+<ul>
+<li>a key appears several times when it is updated: check uniqueness on (key, commit sequence), or check <code>unique</code>
+  on the merged silver table instead;</li>
+<li>deletes carry empty after-images: leave them out with <code>--where "op &lt;&gt; 'D'"</code> (or your CDC's operation column);</li>
+<li>reconcile source and target per day (<a href="../reconciliation/">Reconciliation</a>): it catches lost changes, the most
+  common silent CDC failure.</li>
+</ul>
+<p>Run the gate from Airflow every N minutes, or let <code>odcr watch --batch-column &lt;bookmark column&gt;</code> pick up each new
+batch.</p>
+<h3 id="2-kafka-or-event-hubs-read-directly">2. Kafka or Event Hubs, read directly</h3>
+<pre class="mermaid"><code>flowchart LR
+  P[Producers] --&gt; TOP[("topic / event hub")]
+  TOP --&gt; C["your consumers&lt;br/&gt;(unchanged)"]
+  TOP --&gt; O["odcr, its own consumer group&lt;br/&gt;reads new messages up to the end,&lt;br/&gt;checks them in an in-memory DuckDB"]
+  O -- "commit offsets" --&gt; TOP
+  O -- "fail or warn" --&gt; A[alert owners]
+  O -. logged .-&gt; MT[(odcr_meta)]</code></pre>
+<p>The <a href="../../adapters/kafka/">Kafka</a> and <a href="../../adapters/eventhubs/">Event Hubs</a> adapters read as their own consumer
+group, separate from your consumers. Each run reads every message since odcr's last committed offset, up to the
+end of each partition, runs the contract's checks on them, then commits the offsets, so nothing is checked twice.</p>
+<p>It cannot block producers or other consumers: this pattern alerts. What it adds to Schema Registry, which checks
+the shape of each message:</p>
+<ul>
+<li>content rules: allowed values, no negative amounts, no duplicate keys within a window;</li>
+<li>freshness: how old the newest message is;</li>
+<li>volume: messages per window against earlier windows.</li>
+</ul>
+<p>Run it as an Airflow task every few minutes, or as <code>odcr watch</code>.</p>
+<h3 id="3-a-stream-into-a-table-spark-structured-streaming-databricks">3. A stream into a table (Spark Structured Streaming, Databricks)</h3>
+<pre class="mermaid"><code>flowchart LR
+  EH[("Event Hubs / Kafka")] --&gt; SP["Spark stream&lt;br/&gt;foreachBatch"]
+  SP --&gt; B[("bronze&lt;br/&gt;load_id = epoch-N")]
+  B --&gt; G{{"contract gate&lt;br/&gt;on epoch-N"}}
+  G -- pass --&gt; S["silver reads only&lt;br/&gt;passed batches"]
+  G -- fail --&gt; Q["batch quarantined&lt;br/&gt;owners alerted"]</code></pre>
+<p>This is the closest to the batch gate: write each micro-batch to bronze tagged with its <code>epoch_id</code>, call the gate
+on that batch (the <code>foreachBatch</code> example <a href="#streaming-micro-batches-spark">above</a>), and let silver read only the
+batches that passed. The <code>validation_runs</code> and <code>quarantine_log</code> meta tables record which ones did.</p>
+<h3 id="what-odcr-does-not-do">What odcr does not do</h3>
+<p>odcr checks a batch or a window, so problems are caught within seconds to minutes, not per event. Rejecting a
+single bad event in flight belongs in the producer, the schema registry or the stream processor; odcr then checks
+what actually landed.</p>
 
 
 

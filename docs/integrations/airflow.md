@@ -1,5 +1,15 @@
 # Apache Airflow
 
+```mermaid
+flowchart LR
+  L[load] --> G{{"contract gate<br/>OdcrContractOperator"}}
+  G -- pass --> R["reconcile<br/>OdcrReconcileOperator"] --> T[transform]
+  G -- fail --> X["task fails, downstream skipped,<br/>owners alerted"]
+```
+
+A step-by-step guide for putting every source behind a contract, with SQL Server and Windows authentication, is in
+[Every source, step by step](../guides/airflow-every-source.md).
+
 ```bash
 pip install odcr-snowflake          # in the Airflow image / environment
 ```
@@ -25,5 +35,5 @@ load >> gate >> recon >> transform
 ```
 
 The task fails (and downstream tasks do not run) when the contract is broken; in
-[observe mode](../concepts/stop-or-alert.md) it never fails. `window`, `grace` and `mode` are also available. Results are also in the meta
+[observe mode](../concepts/stop-or-alert.md) it never fails. `window`, `grace`, `mode` and `max_classification` (for [shared data](../concepts/sharing-data.md)) are also available. Results are also in the meta
 tables and notifications go out as configured.

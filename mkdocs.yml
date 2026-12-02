@@ -79,6 +79,7 @@ nav:
   - Integrations:
       - Overview: integrations/index.md
       - Airflow: integrations/airflow.md
+      - "Airflow: every source, step by step": guides/airflow-every-source.md
       - Dagster: integrations/dagster.md
       - Prefect: integrations/prefect.md
       - Luigi: integrations/luigi.md

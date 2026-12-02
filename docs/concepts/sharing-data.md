@@ -13,6 +13,15 @@ stop a bad data product or export on the way **out**, before business users, oth
 
 ## Gate before you publish
 
+```mermaid
+flowchart LR
+  T["transform<br/>(dbt, Spark, SQL)"] --> P[("data product or<br/>export file")]
+  P --> G{{"contract gate<br/>quality, SLA,<br/>classification ceiling"}}
+  G -- pass --> PUB["publish to business users,<br/>teams or partners"]
+  G -- fail --> A["nothing is published<br/>owners alerted"]
+  SRC[(source)] -. "reconcile" .- P
+```
+
 Run the gate after the transformation and before the step that publishes or refreshes what consumers read:
 
 ```python
