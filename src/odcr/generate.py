@@ -89,7 +89,7 @@ def generate_contract(adapter: Adapter, object_name: str, *, contract_id: str | 
     if profile:
         obj["quality"] = [{"metric": "rowCount", "mustBeGreaterThan": 0, "description": "the batch is not empty"}]
     doc: dict[str, Any] = {
-        "apiVersion": "v3.1.0",
+        "apiVersion": "v3.2.0",
         "kind": "DataContract",
         "id": cid,
         "name": name or cid.replace("_", " ").title(),

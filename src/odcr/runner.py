@@ -157,6 +157,52 @@ def _schema_checks(adapter: Adapter, obj: SchemaObject,
     return results, missing
 
 
+def _metric_value(adapter: Adapter, check: Check, row_count: int | None) -> float:
+    """The value of a metric for this batch, in the rule's unit (rows, or percent of the rows checked)."""
+    value = adapter.evaluate(check)
+    actual = float(0 if value is None else value)
+    if check.unit == "percent":
+        actual = (actual * 100.0 / row_count) if row_count else 0.0
+    return actual
+
+
+def _trend_result(adapter: Adapter, check: Check, row_count: int | None, history: list[float]) -> CheckResult:
+    """A metric (nulls, missing, duplicate or invalid values) compared with the average of previous runs.
+
+    The rule's threshold applies to the change from that average, in the rule's unit: with unit percent,
+    mustBeLessOrEqualTo: 5 means the share may rise at most 5 percentage points above its usual level. Catches
+    batches that are valid but still wrong, such as a column that is suddenly 40% NULL.
+    """
+    runs = int(check.args.get("runs", 10))
+    min_runs = int(check.args.get("minRuns", 3))
+    previous = [h for h in history if h is not None][:runs]
+    pct = check.unit == "percent"
+    expected = (describe_expectation(check.comparator, check.threshold) + (" percentage points" if pct else " rows")
+                + f" change from the average of the last {runs} runs")
+    try:
+        current = _metric_value(adapter, check, row_count)
+    except UnsupportedCheck as exc:
+        return CheckResult(check.check_id, check.check_type, check.object_name, check.column, check.severity,
+                           expected, None, SKIPPED, str(exc), check.sql)
+    except Exception as exc:  # noqa: BLE001
+        adapter._rollback()
+        return CheckResult(check.check_id, check.check_type, check.object_name, check.column, check.severity,
+                           expected, None, ERROR, f"check could not run: {exc}", check.sql)
+    actual = f"{current:g}" + ("%" if pct else "")  # the raw value, so later runs can compare with it
+    if len(previous) < min_runs:
+        return CheckResult(check.check_id, check.check_type, check.object_name, check.column, check.severity,
+                           expected, actual, SKIPPED, f"not enough history yet: {len(previous)} of {min_runs} runs",
+                           check.sql)
+    avg = sum(previous) / len(previous)
+    change = current - avg
+    ok = compare(check.comparator, change, check.threshold)
+    status = PASSED if ok else (WARNING if check.severity == "warning" else FAILED)
+    unit = " points" if pct else ""
+    msg = f"{change:+.4g}{unit} from the average of {avg:.4g}{'%' if pct else ''}"
+    return CheckResult(check.check_id, check.check_type, check.object_name, check.column, check.severity,
+                       expected, actual, status, msg if not ok else (check.description or msg), check.sql)
+
+
 def _run_check(adapter: Adapter, check: Check, row_count: int | None) -> CheckResult:
     expected = describe_expectation(check.comparator, check.threshold, check.unit)
     try:
@@ -271,12 +317,15 @@ def _volume_result(check: Check, row_count: int | None, history: list[int]) -> C
 
 def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *, sla: list[SLA] | None = None,
                history: Callable[[str], list[int]] | None = None,
+               metric_history: Callable[[str, str], list[float]] | None = None,
                window_closes: datetime | None = None, now: datetime | None = None,
                schema_severities: dict[str, str] | None = None, observe: bool = False) -> ObjectRun:
     """Check one schema object.
 
     `sla`: freshness / retention checks for this object (always on the whole object, not the batch).
     `history`: row counts of previous runs, for rowCount rules with arguments.comparedTo: previousRuns.
+    `metric_history`: (object, check id) -> earlier values of that check, for other metrics compared with previous
+    runs.
     `window_closes`: for a time window still inside its grace period, failed completeness checks (row counts,
     volume) are reported as warnings: late data can still arrive.
     `schema_severities`: error | warning | ignore for missing_columns, type_mismatch and extra_columns.
@@ -304,6 +353,9 @@ def run_object(adapter: Adapter, obj: SchemaObject, where: str | None = None, *,
                 continue
             if check.metric == "rowCount" and check.args.get("comparedTo"):
                 result = _volume_result(check, row_count, history(obj.name) if history else [])
+            elif check.args.get("comparedTo"):
+                result = _trend_result(adapter, check, row_count,
+                                       metric_history(obj.name, check.check_id) if metric_history else [])
             else:
                 result = _run_check(adapter, check, row_count)
             if window_open and check.metric == "rowCount" and result.status == FAILED:
@@ -433,13 +485,32 @@ def run_contract(contract: Contract, adapter: Adapter, config: Config | None = N
                 if r["status"] in ("pass", "warn") and r["rows_checked"] is not None
                 and (window_prefix is None or str(r["batch_id"] or "").startswith(window_prefix))]
 
+    def metric_history(object_name: str, check_id: str) -> list[float]:
+        """Earlier values of one check, from good runs of this contract (newest first)."""
+        good = meta.meta_select(schema, "validation_runs", ["run_id", "status", "batch_id"],
+                                {"contract_id": contract.id, "object_name": object_name},
+                                order_by="started_at", limit=200)
+        order = [r["run_id"] for r in good if r["status"] in ("pass", "warn")
+                 and (window_prefix is None or str(r["batch_id"] or "").startswith(window_prefix))]
+        if not order:
+            return []
+        values: dict[str, float] = {}
+        for r in meta.meta_select(schema, "check_results", ["run_id", "actual"], {"check_id": check_id},
+                                  order_by="created_at", limit=1000):
+            try:
+                values.setdefault(r["run_id"], float(str(r["actual"]).rstrip("%")))
+            except (TypeError, ValueError):
+                continue
+        return [values[run_id] for run_id in order if run_id in values]
+
     runs: list[ObjectRun] = []
     for obj in targets:
         obj_where = where
         if win is not None:
             obj_where = adapter.combine_where(where, adapter.window_condition(obj.physical_name, *win))
         obj_sla = [x for x in contract.sla if x.object_name == obj.name] if sla else []
-        run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, window_closes=closes,
+        run = run_object(adapter, obj, obj_where, sla=obj_sla, history=history, metric_history=metric_history,
+                         window_closes=closes,
                          schema_severities=policy.schema, observe=policy.observe)
         _log_object(meta, schema, contract, run, batch_id, pipeline, stage)
         if run.status == "fail" and config.on_fail == "quarantine":

@@ -56,9 +56,10 @@ def test_docker_entrypoint_knows_every_command():
         assert f"|{name}|" in script or f"|{name})" in script, f"docker-entrypoint.sh does not route '{name}'"
 
 
-def test_contracts_odcr_writes_are_valid_odcs_3_1():
-    """Scaffolded and generated contracts, with SLAs, odcr customProperties and volume rules, validate against the
-    official ODCS v3.1.0 JSON schema (tests/fixtures, from bitol-io/open-data-contract-standard, Apache-2.0)."""
+@pytest.mark.parametrize("version", ["3.1.0", "3.2.0"])
+def test_contracts_odcr_writes_are_valid_odcs(version):
+    """Scaffolded and generated contracts, with SLAs, odcr customProperties, volume and trend rules, validate against
+    the official ODCS JSON schemas (tests/fixtures, from bitol-io/open-data-contract-standard, Apache-2.0)."""
     import json
 
     import yaml
@@ -68,7 +69,7 @@ def test_contracts_odcr_writes_are_valid_odcs_3_1():
     from odcr.adapters import get_adapter
     from odcr.generate import generate_contract
 
-    schema = json.loads((ROOT / "tests" / "fixtures" / "odcs-json-schema-v3.1.0.json").read_text())
+    schema = json.loads((ROOT / "tests" / "fixtures" / f"odcs-json-schema-v{version}.json").read_text())
     validator = jsonschema.validators.validator_for(schema)(schema)
     doc = yaml.safe_load((ROOT / "examples" / "duckdb" / "contracts" / "sales" / "orders.odcs.yaml").read_text())
     doc["slaDefaultElement"] = "orders.order_date"
@@ -77,9 +78,25 @@ def test_contracts_odcr_writes_are_valid_odcs_3_1():
                                {"property": "odcr.extraColumns", "value": "error"}]
     doc["schema"][0]["quality"].append({"name": "orders.volume", "metric": "rowCount", "mustBeBetween": [50, 200],
                                         "arguments": {"comparedTo": "previousRuns", "minRuns": 2}})
+    doc["schema"][0]["properties"][1].setdefault("quality", []).append(
+        {"name": "orders.customer_null_trend", "metric": "nullValues", "unit": "percent", "mustBeLessOrEqualTo": 5,
+         "arguments": {"comparedTo": "previousRuns"}})
     with get_adapter({"type": "duckdb"}) as db:
         db.create_sample("orders", samples.COLUMNS, samples.ROWS)
         generated = generate_contract(db, "orders", owner="order-team")
     for name, contract in (("scaffolded", doc), ("generated", generated)):
+        contract = {**contract, "apiVersion": f"v{version}"}
         errors = [f"{list(e.path)}: {e.message}" for e in validator.iter_errors(contract)]
-        assert not errors, f"{name} contract is not valid ODCS 3.1.0: {errors}"
+        assert not errors, f"{name} contract is not valid ODCS {version}: {errors}"
+
+
+def test_odcr_writes_odcs_3_2():
+    from odcr import samples
+    from odcr.adapters import get_adapter
+    from odcr.generate import generate_contract
+
+    with get_adapter({"type": "duckdb"}) as db:
+        db.create_sample("orders", samples.COLUMNS, samples.ROWS)
+        assert generate_contract(db, "orders")["apiVersion"] == "v3.2.0"
+    example = (ROOT / "examples" / "duckdb" / "contracts" / "sales" / "orders.odcs.yaml").read_text()
+    assert "apiVersion: v3.2.0" in example

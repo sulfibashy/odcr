@@ -86,7 +86,7 @@ Azure Data Factory, SSIS and Databricks Workflows** call odcr after they land da
 ## A contract
 
 ```yaml
-apiVersion: v3.1.0
+apiVersion: v3.2.0
 kind: DataContract
 id: orders
 version: 1.0.0

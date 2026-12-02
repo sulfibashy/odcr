@@ -99,6 +99,35 @@ def test_volume_against_previous_runs(db, config):
         drop(db, name)
 
 
+def test_null_rate_against_previous_runs(db, config):
+    """A batch that is valid but still wrong: its NULL share jumps compared with earlier batches."""
+    name = object_name(db)
+    phys = load(db, name, samples.ROWS)
+    try:
+        doc = contract_doc(db, phys)
+        doc["id"] = f"trend_{uuid.uuid4().hex[:8]}"
+        prop = next(p for p in doc["schema"][0]["properties"] if p["name"] == "customer_id")
+        prop.pop("required", None)  # only the trend rule judges NULLs here
+        prop["quality"] = [r for r in prop.get("quality", []) if r.get("metric") != "nullValues"] + [
+            {"name": "orders.customer_null_trend", "metric": "nullValues", "unit": "percent",
+             "arguments": {"comparedTo": "previousRuns", "minRuns": 2}, "mustBeLessOrEqualTo": 5}]
+        contract = parse_contract(doc)
+
+        def trend(batch: str):
+            res = run_contract(contract, db, config, batch_id=batch, where=where(db, batch), send_notifications=False)
+            return _results(res)["orders.customer_null_trend"]
+
+        first = trend("batch-001")
+        assert first.status == "skipped" and first.actual == "0%", first  # value kept for later runs
+        assert trend("batch-001").status == "skipped"   # one good run so far
+        assert trend("batch-001").status == "passed"    # 0% vs an average of 0%
+        jump = trend("batch-002")                         # 1 of 4 customers NULL: +25 points
+        assert jump.status == "failed" and jump.actual == "25%", jump
+        assert "+25 points" in jump.message, jump
+    finally:
+        drop(db, name)
+
+
 def test_generate_a_contract_from_live_data(db, config):
     name = object_name(db)
     phys = load(db, name, samples.GOOD)

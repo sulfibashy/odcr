@@ -50,11 +50,20 @@ def test_invalid_sla_properties(sla, problem):
     assert any(problem in p for p in exc.value.problems), exc.value.problems
 
 
-def test_compared_to_needs_row_count():
+def test_compared_to_previous_runs_only():
     doc = _doc()
-    doc["schema"][0]["quality"] = [{"metric": "nullValues", "arguments": {"comparedTo": "previousRuns"}}]
+    doc["schema"][0]["quality"] = [{"metric": "nullValues", "arguments": {"comparedTo": "lastYear"},
+                                    "mustBeLessOrEqualTo": 5}]
     with pytest.raises(ContractError):
         parse_contract(doc)
+
+
+def test_metrics_can_be_compared_with_previous_runs():
+    doc = _doc()
+    doc["schema"][0]["quality"] = [{"metric": m, "unit": "percent", "arguments": {"comparedTo": "previousRuns"},
+                                    "mustBeLessOrEqualTo": 5}
+                                   for m in ("nullValues", "missingValues", "duplicateValues")]
+    assert len(parse_contract(doc).schema[0].quality) == 3
 
 
 @pytest.mark.parametrize("text, seconds", [("2h", 7200), ("30 min", 1800), ("1.5d", 129600), (45, 45),

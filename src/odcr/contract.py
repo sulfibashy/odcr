@@ -23,6 +23,9 @@ LIBRARY_METRICS = {
     "validValues": "invalidValues",
 }
 
+# metrics that can be compared with earlier runs (arguments.comparedTo: previousRuns)
+TREND_METRICS = ("rowCount", "nullValues", "missingValues", "duplicateValues", "invalidValues")
+
 COMPARATORS = (
     "mustBe",
     "mustNotBe",
@@ -205,8 +208,9 @@ def _parse_quality(items: Any, where: str, problems: list[str]) -> list[QualityR
             elif rule.metric not in LIBRARY_METRICS.values():
                 problems.append(f"{loc}: unsupported metric '{metric}'")
             compared = rule.arguments.get("comparedTo")
-            if compared is not None and (rule.metric != "rowCount" or compared != "previousRuns"):
-                problems.append(f"{loc}: comparedTo: previousRuns works with metric rowCount only")
+            if compared is not None and (rule.metric not in TREND_METRICS or compared != "previousRuns"):
+                problems.append(f"{loc}: comparedTo: previousRuns works with metrics "
+                                f"{', '.join(TREND_METRICS)}")
             if rule.metric == "invalidValues" and not rule.arguments.get("validValues"):
                 problems.append(f"{loc}: invalidValues needs arguments.validValues")
         elif rtype == "sql":

@@ -109,6 +109,35 @@ quality:
 Window runs are compared with earlier windows of the same column; batch runs with earlier runs. History comes from
 the `validation_runs` meta table, so it works on every platform.
 
+## Valid but still wrong: other metrics against history
+
+A batch can pass every fixed rule and still be wrong: a column that is usually complete is suddenly 40% NULL, or
+the share of invalid values triples. `comparedTo: previousRuns` also works for `nullValues`, `missingValues`,
+`duplicateValues` and `invalidValues`. The threshold then applies to the **change from the average** of earlier
+runs, in the rule's unit; with `unit: percent` that is percentage points.
+
+```yaml
+properties:
+  - name: customer_id
+    quality:
+      - name: orders.customer_null_trend
+        metric: nullValues
+        unit: percent
+        arguments:
+          comparedTo: previousRuns
+          runs: 10                 # default 10
+          minRuns: 3               # skipped until there is this much history (default 3)
+        mustBeLessOrEqualTo: 5     # at most 5 points above its usual NULL share
+        severity: warning          # start by alerting; see Stop or alert
+```
+
+```text
+- [failed] orders.customer_null_trend: expected <= 5 percentage points change from the average of the last 10 runs, got 25% (+25 points from the average of 0%)
+```
+
+The check records the batch's own value, so every run builds the history for the next. Use `mustBeBetween:
+[-5, 5]` to catch drops as well as rises. These rules need tuning, so roll them out in observe mode first.
+
 ## Reconciliation per window
 
 Silent row loss (a CDC batch that never arrived, a filter in the wrong place) only shows when source and target are

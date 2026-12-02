@@ -5,9 +5,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
+### Added
+- `comparedTo: previousRuns` now also works for `nullValues`, `missingValues`, `duplicateValues` and
+  `invalidValues`: the threshold applies to the change from the average of earlier runs (percentage points with
+  `unit: percent`). Catches batches that are valid but still wrong, such as a column that is suddenly 40% NULL.
+
 ### Changed
-- `odcr init` and `odcr generate` write `apiVersion: v3.1.0`: the contracts use ODCS 3.1 quality syntax (`metric`)
-  and validate against the official ODCS v3.1.0 JSON schema, which is now part of the test-suite.
+- `odcr init` and `odcr generate` write `apiVersion: v3.2.0`. Contracts odcr writes validate against the official
+  ODCS v3.1.0 and v3.2.0 JSON schemas, which are part of the test-suite; v3.0 to v3.2 contracts are all read.
 
 ## [0.4.0] - 2026-11-30
 
