@@ -61,7 +61,7 @@ jobs:
           docker run --rm odcr:smoke adapters
           docker run --rm odcr:smoke python -c "import duckdb, psycopg, pyodbc, confluent_kafka, ibm_db"
           docker run --rm odcr:smoke odcr init demo --adapter duckdb --no-input >/dev/null 2>&1 || true
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: steps.tags.outputs.push == 'true'
         with:
           registry: ghcr.io
