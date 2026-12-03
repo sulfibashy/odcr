@@ -50,7 +50,7 @@ def _contract(args: argparse.Namespace, config: Config) -> Contract:
     if getattr(args, "for_object", None):
         hits = repo.find_by_object(args.for_object)
         if not hits:
-            raise ContractError(f"No contract in {repo.root} describes '{args.for_object}'")
+            raise ContractError(f"No contract in {repo.location} describes '{args.for_object}'")
         if len({c.id for c, _ in hits}) > 1:
             raise ContractError(f"Several contracts describe '{args.for_object}': {sorted({c.id for c, _ in hits})}")
         return hits[0][0]
@@ -204,7 +204,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         adapter.close()
     try:
         repo = _repo(args, config)
-        print(f"  contracts:   {len(repo.contracts)} valid, {len(repo.errors)} invalid in {repo.root}")
+        print(f"  contracts:   {len(repo.contracts)} valid, {len(repo.errors)} invalid in {repo.location}")
         ok = ok and not repo.errors
     except (ConfigError, ContractError) as exc:
         print(f"  contracts:   {exc}")
@@ -273,13 +273,15 @@ def cmd_lint(args: argparse.Namespace) -> int:
     paths = list(args.paths)
     if paths and len(paths) == 1 and is_git_source(paths[0]):
         args.contracts, paths = paths[0], []
+    combined: ContractRepository | None = None
     if not paths:
         config = load_config(args.config)
-        paths = [str(_repo(args, config).root)]
+        combined = _repo(args, config)  # every configured source, so duplicate ids across them are reported
+        paths = [combined.location]
     code = EXIT_OK
     for p in paths:
-        if Path(p).is_dir():
-            repo = ContractRepository.load(p)
+        if combined is not None or Path(p).is_dir():
+            repo = combined if combined is not None else ContractRepository.load(p)
             for c in repo.contracts.values():
                 code = max(code, _lint_one(c.path or "", args.datacontract_cli))
             for f, problems in repo.errors.items():
@@ -315,7 +317,7 @@ def cmd_contracts(args: argparse.Namespace) -> int:
     else:
         for r in rows:
             print(f"{r['id']:<24} v{r['version']:<8} {', '.join(r['objects']):<40} {r['file']}")
-        print(f"\n{len(rows)} contracts in {repo.root}" + (f", {len(repo.errors)} invalid" if repo.errors else ""))
+        print(f"\n{len(rows)} contracts in {repo.location}" + (f", {len(repo.errors)} invalid" if repo.errors else ""))
     return EXIT_OK
 
 

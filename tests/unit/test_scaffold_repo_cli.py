@@ -288,3 +288,47 @@ def test_contracts_from_git_on_the_command_line(tmp_path, monkeypatch, capsys):
     assert [c["id"] for c in json.loads(capsys.readouterr().out)] == ["orders"]
     monkeypatch.setenv("ODCR_CONTRACTS", str(tmp_path / "nowhere"))
     assert main(["contracts"]) == 2
+
+
+def test_contracts_from_several_repositories(tmp_path, monkeypatch, capsys):
+    """Bronze source contracts in one repository, silver / gold data product contracts in another."""
+    write_contract(tmp_path / "source-contracts" / "crm" / "customers.odcs.yaml", "crm_customers", "bronze.customers")
+    write_contract(tmp_path / "product-contracts" / "gold" / "revenue.odcs.yaml", "customer_revenue",
+                   "gold.customer_revenue")
+    config = parse_config({"contracts": [{"name": "sources", "path": "source-contracts"},
+                                         {"name": "products", "path": "product-contracts"}]}, base_dir=tmp_path)
+    assert config.contracts["name"] == "sources" and len(config.contract_sources) == 2
+    repo = ContractRepository.from_config(config)
+    assert sorted(repo.contracts) == ["crm_customers", "customer_revenue"]
+    assert repo.source_of == {"crm_customers": "sources", "customer_revenue": "products"}
+    assert [c.id for c, _ in repo.find_by_object("gold.customer_revenue")] == ["customer_revenue"]
+    assert "source-contracts" in repo.location and "product-contracts" in repo.location
+
+    # the same id in both repositories is reported, never silently shadowed
+    write_contract(tmp_path / "product-contracts" / "crm.odcs.yaml", "crm_customers", "silver.customers")
+    repo = ContractRepository.from_config(config)
+    assert repo.contracts["crm_customers"].schema[0].physical_name == "bronze.customers"
+    assert any("duplicate contract id 'crm_customers' in source 'products'" in p
+               for problems in repo.errors.values() for p in problems)
+
+    # odcr lint checks every configured source together
+    (tmp_path / "odcr.yaml").write_text(yaml.safe_dump({"contracts": [
+        {"name": "sources", "path": "source-contracts"}, {"name": "products", "path": "product-contracts"}]}))
+    monkeypatch.chdir(tmp_path)
+    assert main(["lint"]) == 1
+    assert "duplicate contract id" in capsys.readouterr().out
+    (tmp_path / "product-contracts" / "crm.odcs.yaml").unlink()
+    assert main(["lint"]) == 0
+
+    # a pipeline can still point at one repository on the command line
+    assert main(["contracts", "--contracts", str(tmp_path / "product-contracts")]) == 0
+    out = capsys.readouterr().out
+    assert "customer_revenue" in out and "crm_customers" not in out
+
+
+def test_contract_sources_are_validated():
+    from odcr.config import ConfigError
+    with pytest.raises(ConfigError, match="needs a 'path' or a 'git'"):
+        parse_config({"contracts": [{"name": "x"}]})
+    with pytest.raises(ConfigError, match="unique"):
+        parse_config({"contracts": [{"name": "a", "path": "x"}, {"name": "a", "path": "y"}]})

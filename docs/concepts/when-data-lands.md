@@ -147,4 +147,4 @@ batches that passed. The `validation_runs` and `quarantine_log` meta tables reco
 
 odcr checks a batch or a window, so problems are caught within seconds to minutes, not per event. Rejecting a
 single bad event in flight belongs in the producer, the schema registry or the stream processor; odcr then checks
-what actually landed.
+what actually landed. How the two fit together: [odcr and schema registries](odcr-and-schema-registries.md).

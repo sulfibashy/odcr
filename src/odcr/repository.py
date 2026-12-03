@@ -99,10 +99,17 @@ class ContractRepository:
     root: Path
     contracts: dict[str, Contract] = field(default_factory=dict)
     errors: dict[str, list[str]] = field(default_factory=dict)  # file -> problems
+    roots: list[Path] = field(default_factory=list)  # every folder loaded (several when sources are combined)
+    source_of: dict[str, str] = field(default_factory=dict)  # contract id -> source name
+
+    @property
+    def location(self) -> str:
+        return ", ".join(str(r) for r in self.roots) if len(self.roots) > 1 else str(self.root)
 
     @classmethod
     def load(cls, root: str | Path) -> ContractRepository:
         repo = cls(Path(root))
+        repo.roots = [repo.root]
         if not repo.root.exists():
             raise ConfigError(f"Contract repository not found: {repo.root}")
         seen: set[Path] = set()
@@ -131,27 +138,58 @@ class ContractRepository:
         return repo
 
     @classmethod
-    def from_config(cls, config: Config, source: str | None = None, ref: str | None = None) -> ContractRepository:
-        """Load from `source` (command line), else $ODCR_CONTRACTS, else the config's `contracts:` block."""
-        source = source or os.environ.get("ODCR_CONTRACTS")
-        if source:
-            ref = ref or os.environ.get("ODCR_CONTRACTS_REF")
-            path = os.environ.get("ODCR_CONTRACTS_PATH")
-            spec: dict[str, Any] = contracts_spec(source, ref, path)
-        else:
-            spec = dict(config.contracts or {})
-            if ref and spec.get("git"):
-                spec["ref"] = ref
+    def load_spec(cls, spec: dict[str, Any], base_dir: Path) -> ContractRepository:
+        """Load one `contracts:` source: a folder, or a Git repository synced into the cache."""
         if spec.get("git"):
             root = sync_git(str(spec["git"]), str(spec.get("ref", "main")), spec.get("token_env"),
                             str(spec.get("token_user", "x-access-token")))
             return cls.load(root / str(spec.get("path", "")))
         path = Path(str(spec.get("path", "contracts")))
-        return cls.load(path if path.is_absolute() else config.base_dir / path)
+        return cls.load(path if path.is_absolute() else base_dir / path)
+
+    @classmethod
+    def combine(cls, parts: list[tuple[str, ContractRepository]]) -> ContractRepository:
+        """Merge several sources into one view. A contract id must be unique across all of them."""
+        repo = cls(parts[0][1].root)
+        for name, part in parts:
+            repo.roots.append(part.root)
+            repo.errors.update(part.errors)
+            for cid, c in part.contracts.items():
+                if cid in repo.contracts:
+                    repo.errors[c.path or f"{name}:{cid}"] = [
+                        f"duplicate contract id '{cid}' in source '{name}' (also in source "
+                        f"'{repo.source_of[cid]}': {repo.contracts[cid].path})"]
+                    continue
+                repo.contracts[cid] = c
+                repo.source_of[cid] = name
+        return repo
+
+    @classmethod
+    def from_config(cls, config: Config, source: str | None = None, ref: str | None = None) -> ContractRepository:
+        """Load from `source` (command line), else $ODCR_CONTRACTS, else the config's `contracts:` sources.
+
+        The config may list several sources (for example the bronze team's source contracts and the data
+        product contracts of silver and gold, each in its own Git repository); they are read as one."""
+        source = source or os.environ.get("ODCR_CONTRACTS")
+        if source:
+            ref = ref or os.environ.get("ODCR_CONTRACTS_REF")
+            path = os.environ.get("ODCR_CONTRACTS_PATH")
+            specs: list[dict[str, Any]] = [contracts_spec(source, ref, path)]
+        else:
+            specs = [dict(s) for s in (config.contract_sources or [config.contracts or {}])]
+            if ref:
+                for spec in specs:
+                    if spec.get("git"):
+                        spec["ref"] = ref
+        if len(specs) == 1:
+            return cls.load_spec(specs[0], config.base_dir)
+        parts = [(str(spec.get("name") or spec.get("git") or spec.get("path")), cls.load_spec(spec, config.base_dir))
+                 for spec in specs]
+        return cls.combine(parts)
 
     def get(self, contract_id: str) -> Contract:
         if contract_id not in self.contracts:
-            raise ContractError(f"No contract with id '{contract_id}' in {self.root} "
+            raise ContractError(f"No contract with id '{contract_id}' in {self.location} "
                                 f"({len(self.contracts)} contracts found)")
         return self.contracts[contract_id]
 

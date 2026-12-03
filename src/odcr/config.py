@@ -67,6 +67,9 @@ class Config:
     on_fail: str = "quarantine"  # quarantine | log
     meta_connection: str | None = None  # store meta tables on another connection (e.g. for read-only sources)
     contracts: dict[str, Any] = field(default_factory=lambda: {"path": "contracts"})
+    # every contract source, in order; `contracts` is the first. Several sources let one project read, say,
+    # source contracts from the bronze team's repository and data product contracts from another.
+    contract_sources: list[dict[str, Any]] = field(default_factory=list)
     base_dir: Path = field(default_factory=Path.cwd)
     environment: str | None = None  # selects one of `policies`, e.g. dev | test | prod
     policies: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -99,9 +102,18 @@ def parse_config(doc: dict[str, Any] | None, base_dir: Path | None = None) -> Co
         if not isinstance(c, dict) or "type" not in c:
             raise ConfigError(f"connection '{name}' needs a 'type'")
     meta = doc.get("meta") or {}
-    contracts = doc.get("contracts") or {"path": "contracts"}
-    if isinstance(contracts, str):
-        contracts = {"path": contracts}
+    raw_contracts = doc.get("contracts") or {"path": "contracts"}
+    raw_list = raw_contracts if isinstance(raw_contracts, list) else [raw_contracts]
+    sources: list[dict[str, Any]] = []
+    for i, item in enumerate(raw_list):
+        spec = {"path": item} if isinstance(item, str) else item
+        if not isinstance(spec, dict) or not (spec.get("path") or spec.get("git")):
+            raise ConfigError(f"contracts[{i}] needs a 'path' or a 'git' URL")
+        sources.append(dict(spec))
+    names = [str(s["name"]) for s in sources if s.get("name")]
+    if len(names) != len(set(names)):
+        raise ConfigError("contracts: source names must be unique")
+    contracts = sources[0]
     if meta.get("connection") and meta["connection"] not in conns:
         raise ConfigError(f"meta.connection '{meta['connection']}' is not a defined connection")
     from .policy import PolicyError, classification_levels, environment_policy, schema_settings
@@ -127,6 +139,7 @@ def parse_config(doc: dict[str, Any] | None, base_dir: Path | None = None) -> Co
         on_fail=str(doc.get("on_fail", "quarantine")),
         meta_connection=meta.get("connection"),
         contracts=contracts,
+        contract_sources=sources,
         base_dir=base_dir or Path.cwd(),
         environment=environment,
         policies=policies,

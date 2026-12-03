@@ -44,6 +44,14 @@ file the producer and the consumer can both read. Use both:
 [Side by side, with scenarios](https://sulfibashy.github.io/odcr/concepts/odcr-and-dbt/) ·
 [Contracts across layers](https://sulfibashy.github.io/odcr/concepts/layers-and-data-products/)
 
+A **schema registry** (Azure Event Hubs, Confluent) checks that each event can be read; odcr checks that the data
+that arrived is correct, complete and on time, on the topic and after it lands.
+[odcr and schema registries](https://sulfibashy.github.io/odcr/concepts/odcr-and-schema-registries/)
+
+Source contracts for bronze and data product contracts for silver and gold can live in **different repositories
+or Azure DevOps projects**; one `odcr.yaml` can read several.
+[Contracts in several repositories](https://sulfibashy.github.io/odcr/concepts/contract-repository/#contracts-in-several-repositories)
+
 ## Quickstart
 
 Already have tables? `odcr generate sales.orders -C main` writes a first contract from the live schema and data.

@@ -30,6 +30,8 @@ cd my_contracts && odcr doctor && odcr run --contract-id orders
 - **[Integrations](integrations/index.md)** — Airflow, Informatica, Ab Initio, ADF, Databricks, SSIS
 - **[odcr and dbt tests](concepts/odcr-and-dbt.md)** — dbt tests check your models; odcr checks the edges, on any system
 - **[Layers and data products](concepts/layers-and-data-products.md)** — contracts for bronze, silver, gold and consumers
+- **[odcr and schema registries](concepts/odcr-and-schema-registries.md)** — Event Hubs or Confluent registry for each event; odcr for the data that arrived
+- **[Contracts in several repositories](concepts/contract-repository.md#contracts-in-several-repositories)** — source and data product contracts owned by different teams
 - **[Security](security.md)** — TLS, certificates, secrets and least privilege
 
 </div>

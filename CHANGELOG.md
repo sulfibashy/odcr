@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Contracts from several repositories: `contracts:` in odcr.yaml can list several sources (Git repositories or
+  folders), for example source contracts for bronze and data product contracts for silver and gold owned by
+  different teams. They are read as one; a contract id used in two sources is reported by `odcr lint` and
+  `odcr doctor`.
+- Docs: odcr and schema registries (Azure Event Hubs, Confluent); contracts in several repositories.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

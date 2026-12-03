@@ -133,6 +133,14 @@ flowchart LR
   G -. "trace flags a drop<br/>between silver and gold" .- T[odcr trace]
 ```
 
+## Contracts owned by different teams
+
+The bronze source contract and the silver or gold data product contracts often live in **different
+repositories or Azure DevOps projects**, owned and reviewed by different teams. Each pipeline can point at its own
+repository, and a job that runs every layer (one Airflow DAG from bronze to gold) can list both repositories under
+`contracts:` in `odcr.yaml`. Results land in the same meta tables, so `odcr trace` still follows a batch across
+layers. See [Contracts in several repositories](contract-repository.md#contracts-in-several-repositories).
+
 ## Where to start
 
 Most teams start at bronze, because that is where outside data enters. Add the gold contract next for the
